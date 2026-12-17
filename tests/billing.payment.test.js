@@ -32,6 +32,10 @@ const mockUser = { _id: mockUserId, id: mockUserId, email: "u@example.com", cred
 // stale when the price changes (checkout stores this; the webhook/verify grant
 // requires the verified amount to match it).
 const WEEKLY_PRO_NGN = getItem("weekly_pro").amountNgn;
+// Checkout tests use a plan that is still on sale. weekly_pro was retired on 2026-12-17
+// (it is still used below for grant tests: payments made before retirement must grant).
+const CHECKOUT_PLAN = "credits_1000";
+const CHECKOUT_NGN = getItem(CHECKOUT_PLAN).amountNgn;
 
 describe("Billing — Flutterwave payments", () => {
   beforeEach(() => {
@@ -54,13 +58,25 @@ describe("Billing — Flutterwave payments", () => {
       const res = await request(app)
         .post("/api/billing/checkout")
         .set("Authorization", "Bearer mock")
-        .send({ planId: "weekly_pro" });
+        .send({ planId: CHECKOUT_PLAN });
 
       expect(res.statusCode).toBe(200);
       expect(res.body.link).toBe("https://pay.flutterwave/abc");
       expect(Payment.create).toHaveBeenCalledWith(
-        expect.objectContaining({ amountNgn: WEEKLY_PRO_NGN, planId: "weekly_pro", status: "pending" })
+        expect.objectContaining({ amountNgn: CHECKOUT_NGN, planId: CHECKOUT_PLAN, status: "pending" })
       );
+    });
+
+    it("rejects the retired weekly and monthly job-seeker plans", async () => {
+      for (const planId of ["weekly_pro", "monthly_pro", "monthly_premium", "topup_30"]) {
+        const res = await request(app)
+          .post("/api/billing/checkout")
+          .set("Authorization", "Bearer mock")
+          .send({ planId });
+        expect(res.statusCode).toBe(400);
+        expect(res.body.code).toBe("PLAN_RETIRED");
+      }
+      expect(Payment.create).not.toHaveBeenCalled();
     });
 
     it("rejects an unknown plan", async () => {
@@ -101,7 +117,7 @@ describe("Billing — Flutterwave payments", () => {
           .post("/api/billing/checkout")
           .set("Authorization", "Bearer mock")
           .set("X-Forwarded-For", NG_IP)
-          .send({ planId: "weekly_pro", currency: "NGN" });
+          .send({ planId: CHECKOUT_PLAN, currency: "NGN" });
 
         expect(res.statusCode).toBe(200);
         expect(Payment.create).toHaveBeenCalledWith(
@@ -117,7 +133,7 @@ describe("Billing — Flutterwave payments", () => {
           .post("/api/billing/checkout")
           .set("Authorization", "Bearer mock")
           .set("X-Forwarded-For", NG_IP)
-          .send({ planId: "weekly_pro", currency: "USD" });
+          .send({ planId: CHECKOUT_PLAN, currency: "USD" });
 
         expect(res.statusCode).toBe(200);
         expect(Payment.create).toHaveBeenCalledWith(
@@ -135,7 +151,7 @@ describe("Billing — Flutterwave payments", () => {
           .post("/api/billing/checkout")
           .set("Authorization", "Bearer mock")
           .set("X-Forwarded-For", US_IP)
-          .send({ planId: "weekly_pro", currency: "NGN" });
+          .send({ planId: CHECKOUT_PLAN, currency: "NGN" });
 
         expect(res.statusCode).toBe(200);
         expect(Payment.create).toHaveBeenCalledWith(
@@ -161,7 +177,7 @@ describe("Billing — Flutterwave payments", () => {
           .post("/api/billing/checkout")
           .set("Authorization", "Bearer mock")
           .set("X-Forwarded-For", US_IP)
-          .send({ planId: "weekly_pro", currency: "USD" });
+          .send({ planId: CHECKOUT_PLAN, currency: "USD" });
 
         expect(res.statusCode).toBe(200);
         expect(Payment.create).toHaveBeenCalledWith(
@@ -183,7 +199,7 @@ describe("Billing — Flutterwave payments", () => {
           .post("/api/billing/checkout")
           .set("Authorization", "Bearer mock")
           .set("X-Forwarded-For", US_IP)
-          .send({ planId: "weekly_pro", currency: "NGN" });
+          .send({ planId: CHECKOUT_PLAN, currency: "NGN" });
 
         expect(res.statusCode).toBe(200);
         expect(Payment.create).toHaveBeenCalledWith(
@@ -197,7 +213,7 @@ describe("Billing — Flutterwave payments", () => {
         const res = await request(app)
           .post("/api/billing/checkout")
           .set("Authorization", "Bearer mock")
-          .send({ planId: "weekly_pro", currency: "USD" });
+          .send({ planId: CHECKOUT_PLAN, currency: "USD" });
 
         expect(res.statusCode).toBe(200);
         expect(Payment.create).toHaveBeenCalledWith(
