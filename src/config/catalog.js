@@ -46,6 +46,11 @@ const MAX_SESSION_SEC_BY_TIER = {
 
 // model: "mini" -> gpt-realtime-2.1-mini, "full" -> gpt-realtime-2.1 (see subscription.service.modelForUser)
 const CATALOG = {
+  // RETIRED 2026-12-17: ApplyRight no longer sells weekly/monthly job-seeker plans or the
+  // live voice interview they funded. Pay-as-you-go credits and per-CV downloads replace
+  // them. The three plans below stay in the catalog (don't delete) so admin/billing can
+  // label historical Payment records, and existing holders keep their perks until
+  // expiresAt (one-time purchases, no auto-renew). Rejected at checkout.
   weekly_pro: {
     id: "weekly_pro",
     label: "Starter Pack",
@@ -57,6 +62,7 @@ const CATALOG = {
     minutes: 20,
     credits: 150, // text-AI/CV/prep allowance; resets each period (no roll-over)
     periodDays: 14, // 2-week window (same price/allowances as the old 1-week plan)
+    retired: true, // seeker plans retired 2026-12-17
   },
   monthly_pro: {
     id: "monthly_pro",
@@ -69,6 +75,7 @@ const CATALOG = {
     minutes: 60,
     credits: 500,
     periodDays: 30,
+    retired: true, // seeker plans retired 2026-12-17
   },
   monthly_premium: {
     id: "monthly_premium",
@@ -84,6 +91,7 @@ const CATALOG = {
     minutes: 90,
     credits: 1000,
     periodDays: 30,
+    retired: true, // seeker plans retired 2026-12-17
   },
   // CV Agent plans — for people who create CVs for clients. Each grants a pool of
   // CV credits (for tailoring) + UNLIMITED downloads (isPaidActive skips the ₦500
@@ -197,6 +205,7 @@ const CATALOG = {
     amountNgn: 1800,
     amountUsd: 2.5,
     minutes: 10,
+    retired: true, // live interview removed 2026-12-17
   },
   topup_20: {
     id: "topup_20",
@@ -205,6 +214,7 @@ const CATALOG = {
     amountNgn: 3200,
     amountUsd: 4.5,
     minutes: 20,
+    retired: true, // live interview removed 2026-12-17
   },
   topup_30: {
     id: "topup_30",
@@ -213,6 +223,7 @@ const CATALOG = {
     amountNgn: 4500,
     amountUsd: 6,
     minutes: 30,
+    retired: true, // live interview removed 2026-12-17
   },
   topup_60: {
     id: "topup_60",
@@ -221,6 +232,7 @@ const CATALOG = {
     amountNgn: 8000,
     amountUsd: 10,
     minutes: 60,
+    retired: true, // live interview removed 2026-12-17
   },
   topup_120: {
     id: "topup_120",
@@ -229,6 +241,7 @@ const CATALOG = {
     amountNgn: 15000,
     amountUsd: 19,
     minutes: 120,
+    retired: true, // live interview removed 2026-12-17
   },
   topup_300: {
     id: "topup_300",
@@ -237,6 +250,7 @@ const CATALOG = {
     amountNgn: 34000,
     amountUsd: 42,
     minutes: 300,
+    retired: true, // live interview removed 2026-12-17
   },
   // ── Aria call minutes ──
   //

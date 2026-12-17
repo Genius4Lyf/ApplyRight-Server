@@ -967,8 +967,8 @@ exports.gradeAnswer = async (req, res) => {
     if (!user) return res.status(404).json({ message: "User not found" });
 
     const GRADE_COST = (await settingsService.getCreditCosts()).GRADE_ANSWER;
-    // Paid-only route (requireTier); now also spends credits from the tier
-    // allowance first, then the wallet.
+    // Paid with credits: a plan allowance first (anyone still on a retired plan),
+    // then the wallet.
     if (subscription.availableCredits(user) < GRADE_COST) {
       return res.status(403).json({
         message: "Insufficient credits to grade response. Buy credits or watch an ad to earn more.",
@@ -1103,7 +1103,7 @@ exports.generateFollowUp = async (req, res) => {
     if (!user) return res.status(404).json({ message: "User not found" });
 
     const FOLLOWUP_COST = (await settingsService.getCreditCosts()).FOLLOWUP;
-    // Paid-only route (requireTier); now also spends credits (tier allowance first).
+    // Paid with credits: a plan allowance first (anyone still on a retired plan), then the wallet.
     if (subscription.availableCredits(user) < FOLLOWUP_COST) {
       return res.status(403).json({
         message: "Insufficient credits for a follow-up. Buy credits or watch an ad to earn more.",
@@ -2391,7 +2391,7 @@ exports.gradeStoryAnswer = async (req, res) => {
     const GRADE_COST = (await settingsService.getCreditCosts()).GRADE_STORY;
     const user = await User.findById(req.user.id);
     if (!user) return res.status(404).json({ message: "User not found" });
-    // Paid-only route (requireTier); now also spends credits (tier allowance first).
+    // Paid with credits: a plan allowance first (anyone still on a retired plan), then the wallet.
     if (subscription.availableCredits(user) < GRADE_COST) {
       return res.status(403).json({
         message: "Insufficient credits to grade response. Buy credits or watch an ad to earn more.",
