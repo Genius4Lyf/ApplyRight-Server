@@ -1,5 +1,6 @@
 const express = require("express");
 const cors = require("cors");
+const { isAllowedOrigin } = require("./config/corsOrigins");
 const helmet = require("helmet");
 const compression = require("compression");
 const morgan = require("morgan");
@@ -21,19 +22,10 @@ const app = express();
 // supplied XFF and lets attackers spoof their IP to dodge rate limits).
 app.set("trust proxy", 1);
 
-const allowedOrigins = [
-  process.env.FRONTEND_URL, // Netlify production (set on Render)
-  "https://localhost", // Capacitor Android default
-  "capacitor://localhost", // Capacitor iOS default
-  "http://localhost:5173", // Vite dev server
-  "http://localhost:5174", // Vite dev server
-  "http://localhost:4173", // Vite preview server
-].filter(Boolean);
-
 const corsOptions = {
   origin: (origin, callback) => {
     if (!origin) return callback(null, true); // server-to-server, curl, native HTTP
-    if (allowedOrigins.includes(origin)) return callback(null, true);
+    if (isAllowedOrigin(origin)) return callback(null, true);
     callback(new Error(`CORS: origin ${origin} not allowed`));
   },
   optionsSuccessStatus: 200,
