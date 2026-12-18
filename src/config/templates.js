@@ -12,7 +12,12 @@ const FREE_TEMPLATE_IDS = ["ats-clean", "student-ats"];
 // Uniform premium unlock price (every isPro template costs the same today).
 const TEMPLATE_UNLOCK_COST = 30;
 
-const isFreeTemplate = (templateId) => FREE_TEMPLATE_IDS.includes(templateId);
+// EVERY template is free (owner's decision, 2026-12-18). The unlock route therefore
+// never charges: it answers "Free template" for any id. FREE_TEMPLATE_IDS and the
+// unlock cost are kept only so existing settings and imports keep working; nothing
+// is premium any more. To bring premium templates back, restore
+// `FREE_TEMPLATE_IDS.includes(templateId)` here and `isPro` in the frontend list.
+const isFreeTemplate = () => true;
 
 // Is the "everything free" promo running right now?
 //

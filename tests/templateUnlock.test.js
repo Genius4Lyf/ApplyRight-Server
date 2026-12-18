@@ -85,23 +85,25 @@ describe("Template unlock — the launch promo", () => {
     expect(User.updateOne).not.toHaveBeenCalled();
   });
 
-  it("charges again once the promo has expired", async () => {
+  // Every template became free on 2026-12-18 (owner's decision), so the unlock route
+  // must never charge, promo or not. These replace the two tests that asserted a
+  // 30-credit charge once the promo was over or absent.
+  it("charges nothing once the promo has expired, because every template is free", async () => {
     settingsService.getSettings.mockResolvedValue(settings(inPast()));
 
     const res = await unlock();
 
     expect(res.statusCode).toBe(200);
-    expect(User.updateOne).toHaveBeenCalledTimes(1);
-    const [filter, update] = User.updateOne.mock.calls[0];
-    expect(update.$inc.credits).toBe(-30);
-    // The balance guard has to survive the promo being added above it.
-    expect(filter.credits.$gte).toBe(30);
+    expect(res.body.success).toBe(true);
+    expect(res.body.credits).toBe(100);
+    expect(User.updateOne).not.toHaveBeenCalled();
+    expect(Transaction.create).not.toHaveBeenCalled();
   });
 
-  it("charges when no promo is configured at all", async () => {
+  it("charges nothing when no promo is configured at all", async () => {
     const res = await unlock();
     expect(res.statusCode).toBe(200);
-    expect(User.updateOne).toHaveBeenCalledTimes(1);
+    expect(User.updateOne).not.toHaveBeenCalled();
   });
 
   it("still short-circuits genuinely free templates when the promo is off", async () => {
