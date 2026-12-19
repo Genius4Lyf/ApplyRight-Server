@@ -361,6 +361,9 @@ const entitlementFor = (user) => {
     downloads: {
       unlimited: dl.unlimited,
       passRemaining: dl.passRemaining,
+      // Passes in the current run (what the app shows as "2 of 5 used").
+      passTotal: dl.passTotal,
+      passUsed: dl.passUsed,
       freeAvailable: dl.freeAvailable,
     },
   };
@@ -410,6 +413,15 @@ exports.createCheckout = async (req, res) => {
       // Unknown geo — never block a real sale on a failed IP lookup; matches
       // today's behaviour.
       selectedCurrency = requestedCurrency;
+    }
+
+    // An item with no dollar price is sold in naira only (the 5-pass bundle, for now).
+    // Refuse rather than let Flutterwave build a checkout for an empty USD amount.
+    if (selectedCurrency === "USD" && !(Number(item.amountUsd) > 0)) {
+      return res.status(400).json({
+        message: "This pack can only be paid for in naira.",
+        code: "NGN_ONLY",
+      });
     }
 
     // Our reference — also the create-idempotency key on the Payment row.

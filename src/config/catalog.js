@@ -310,13 +310,35 @@ const CATALOG = {
   // (unlimited downloads from ₦3,500) paid for itself past ~4 downloads a period, at
   // ₦500 it takes ~7. Watch the reseller mix in admin revenue — if per-download
   // purchases start crowding out agent plans, that trade is why.
+  //
+  // listPriceNgn is the "was" price the app strikes through beside the real one (owner's
+  // decision, 2026-12-19: show ₦500 crossed out next to ₦200). Display only: checkout and
+  // the settle check read amountNgn and nothing else.
   download_single: {
     id: "download_single",
     label: "CV Download",
     purpose: "download",
     amountNgn: 200,
+    listPriceNgn: 500,
     amountUsd: 1.5,
     downloads: 1,
+  },
+  // Five download passes in one payment (owner's decision, 2026-12-19): ₦1,000, shown
+  // against ₦2,500 struck through. Same purpose and same bucket as the single pass
+  // (downloads.passRemaining), so consumeDownload spends either with no special case.
+  // Passes never expire, like the single pass.
+  //
+  // NAIRA ONLY for now: no USD price has been set for the bundle. amountUsd is null on
+  // purpose, and createCheckout refuses a USD checkout of an item without one
+  // (NGN_ONLY), so a foreign buyer can never be charged an invented dollar amount.
+  download_pack_5: {
+    id: "download_pack_5",
+    label: "5 CV Download Passes",
+    purpose: "download",
+    amountNgn: 1000,
+    listPriceNgn: 2500,
+    amountUsd: null,
+    downloads: 5,
   },
 };
 
