@@ -116,9 +116,12 @@ describe("the budget half", () => {
   it("applies on the light model too — this was never Claude-only", async () => {
     // The reported dump happened on "Basic". OpenAI's json_object mode constrains the
     // GRAMMAR, not the LENGTH, so an over-long turn truncates there as well.
+    // Standard is GPT-6 Luna since the gpt-4o-mini retirement: a reasoning-shape model,
+    // so the budget travels as max_completion_tokens (max_tokens is a 400 there).
     await turn({ meta: { modelId: "gpt-6-luna" } });
-    const { max_tokens: maxTokens } = mockOpenAICreate.mock.calls[0][0];
-    expect(maxTokens).toBeGreaterThanOrEqual(3000);
+    const sent = mockOpenAICreate.mock.calls[0][0];
+    expect(sent).not.toHaveProperty("max_tokens");
+    expect(sent.max_completion_tokens).toBeGreaterThanOrEqual(3000);
   });
 });
 
