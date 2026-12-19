@@ -100,6 +100,16 @@ const systemSettingsSchema = new mongoose.Schema(
     // Interview Mode AI-interviewer voice. The provider toggle is admin-switchable;
     // the API keys live in env (secrets). "off" disables premium voice so the
     // frontend falls back to the browser's built-in TTS.
+    // ARIA's build call. "realtime" is today's speech-to-speech model in the browser;
+    // "pipeline" is the cheaper ElevenLabs engine (speech to text, a light text model,
+    // ElevenLabs voice). Needs ELEVENLABS_API_KEY; without it calls stay on realtime.
+    ariaLive: {
+      engine: {
+        type: String,
+        enum: ["realtime", "pipeline"],
+        default: "realtime",
+      },
+    },
     tts: {
       provider: {
         type: String,
