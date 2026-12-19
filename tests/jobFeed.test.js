@@ -412,3 +412,155 @@ describe("the job feed endpoints", () => {
     expect(res.status).toBe(404);
   });
 });
+
+describe("the free post-a-job form", () => {
+  const posting = require("../src/services/jobFeed/posting");
+  const good = {
+    title: "Admin Officer",
+    company: "Brightpath Logistics",
+    location: "Lagos",
+    description:
+      "We need an admin officer to keep stock records, handle supplier invoices and support the operations team in our Lagos office.",
+    contactEmail: "hr@brightpath.example",
+    applyEmail: "jobs@brightpath.example",
+    employmentType: "Full time",
+  };
+  const admin = () => {
+    jwt.verify.mockReturnValue({ id: userId });
+    const doc = { _id: userId, role: "admin" };
+    User.findById.mockImplementation(() => ({
+      select: () => {
+        const p = Promise.resolve(doc);
+        p.lean = () => Promise.resolve(doc);
+        return p;
+      },
+    }));
+  };
+
+  it("keeps the post plain text and needs a way to apply", () => {
+    const ok = posting.validatePost({
+      ...good,
+      title: "<b>Admin</b> Officer",
+      description: `${good.description}<script>alert(1)</script>`,
+    });
+    expect(ok.ok).toBe(true);
+    expect(ok.job.title).toBe("Admin Officer");
+    expect(ok.job.description).not.toMatch(/<|>/);
+
+    const none = posting.validatePost({ ...good, applyEmail: "" });
+    expect(none.ok).toBe(false);
+    expect(none.errors.apply).toBe("required");
+  });
+
+  it("takes only secure links and real-looking emails", () => {
+    expect(posting.validatePost({ ...good, applyUrl: "http://x.com/jobs" }).errors.applyUrl).toBe(
+      "invalid"
+    );
+    expect(posting.validatePost({ ...good, applyUrl: "javascript:alert(1)" }).errors.applyUrl).toBe(
+      "invalid"
+    );
+    expect(posting.validatePost({ ...good, applyUrl: "https://bp.example/jobs/1" }).job.url).toBe(
+      "https://bp.example/jobs/1"
+    );
+    expect(posting.validatePost({ ...good, contactEmail: "nope" }).errors.contactEmail).toBe(
+      "invalid"
+    );
+    expect(posting.validatePost({ ...good, description: "Too short" }).errors.description).toBe(
+      "too_short"
+    );
+  });
+
+  it("stores a new post hidden until admin approves it", async () => {
+    asUser();
+    FeedJob.countDocuments.mockResolvedValue(0);
+    FeedJob.create.mockImplementation(async (doc) => ({ _id: "64b0000000000000000000aa", ...doc }));
+    const res = await request(app)
+      .post("/api/job-feed/posted")
+      .set("Authorization", "Bearer t")
+      .send(good);
+    expect(res.status).toBe(201);
+    const stored = FeedJob.create.mock.calls[0][0];
+    expect(stored).toMatchObject({
+      provider: "posted",
+      active: false,
+      postedBy: userId,
+      review: { status: "pending" },
+    });
+    expect(stored.key).toMatch(/^posted:applyright:[0-9a-f]{16}$/);
+    expect(res.body.post).toMatchObject({ status: "pending", live: false });
+  });
+
+  it("turns away a bad post and too many posts", async () => {
+    asUser();
+    let res = await request(app)
+      .post("/api/job-feed/posted")
+      .set("Authorization", "Bearer t")
+      .send({ ...good, title: "" });
+    expect(res.status).toBe(400);
+    expect(res.body.errors.title).toBe("too_short");
+
+    FeedJob.countDocuments.mockResolvedValue(3);
+    res = await request(app)
+      .post("/api/job-feed/posted")
+      .set("Authorization", "Bearer t")
+      .send(good);
+    expect(res.status).toBe(429);
+    expect(FeedJob.create).not.toHaveBeenCalled();
+  });
+
+  it("lets only admin read and approve posts, which then go live for 30 days", async () => {
+    asUser();
+    let res = await request(app)
+      .get("/api/job-feed/posted/review")
+      .set("Authorization", "Bearer t");
+    expect(res.status).toBe(401);
+
+    admin();
+    FeedJob.findOneAndUpdate.mockReturnValue(
+      lean({
+        _id: "64b0000000000000000000aa",
+        title: "Admin Officer",
+        active: true,
+        review: { status: "approved" },
+      })
+    );
+    res = await request(app)
+      .post("/api/job-feed/posted/64b0000000000000000000aa/review")
+      .set("Authorization", "Bearer t")
+      .send({ decision: "approve" });
+    expect(res.status).toBe(200);
+    const set = FeedJob.findOneAndUpdate.mock.calls[0][1].$set;
+    expect(set.active).toBe(true);
+    expect(set["review.status"]).toBe("approved");
+    const days = (set.expiresAt - set.postedAt) / (24 * 60 * 60 * 1000);
+    expect(days).toBe(30);
+  });
+
+  it("hides a post nobody has approved from everyone but the person who posted it", async () => {
+    asUser();
+    FeedJob.findById.mockReturnValue(
+      lean({
+        _id: "64b0000000000000000000aa",
+        provider: "posted",
+        active: false,
+        postedBy: "60c72b2f9b1d8b2bad6e1a99",
+        title: "Admin Officer",
+      })
+    );
+    const res = await request(app)
+      .get("/api/job-feed/64b0000000000000000000aa")
+      .set("Authorization", "Bearer t");
+    expect(res.status).toBe(404);
+  });
+
+  it("takes posted jobs down once their time is up", async () => {
+    FeedJob.updateMany.mockResolvedValue({ modifiedCount: 2 });
+    axios.get.mockResolvedValue({ data: { jobs: [] } });
+    const summary = await ingest.ingestAll();
+    expect(summary.expired).toBe(2);
+    expect(FeedJob.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({ provider: "posted", expiresAt: expect.anything() }),
+      { $set: { active: false } }
+    );
+  });
+});

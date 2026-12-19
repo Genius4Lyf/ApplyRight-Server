@@ -7,6 +7,7 @@ const JobFit = require("../models/JobFit");
 const UserJob = require("../models/UserJob");
 const ingest = require("../services/jobFeed/ingest");
 const match = require("../services/jobFeed/match");
+const posting = require("../services/jobFeed/posting");
 
 // Where the job was posted, as the card and the apply guide name it.
 const PROVIDER_LABEL = {
@@ -14,6 +15,7 @@ const PROVIDER_LABEL = {
   lever: "Company site",
   ashby: "Company site",
   workable: "Company site",
+  posted: "Posted on ApplyRight",
 };
 
 const fitSummary = (fit) =>
@@ -33,7 +35,8 @@ const card = (job, fit, savedIds) => ({
   remote: !!job.remote,
   postedAt: job.postedAt,
   source: PROVIDER_LABEL[job.provider] || "Company site",
-  url: job.url,
+  url: job.url || "",
+  applyEmail: job.provider === "posted" ? job.applyEmail || "" : "",
   active: job.active !== false,
   saved: savedIds.has(String(job._id)),
   fit: fitSummary(fit),
@@ -120,6 +123,9 @@ exports.getJob = async (req, res) => {
     const job = await FeedJob.findById(id).lean();
     if (!job) return res.status(404).json({ message: "Not found." });
     const userId = req.user._id;
+    // A posted job nobody has approved yet is seen only by the person who posted it.
+    if (job.provider === "posted" && !job.active && String(job.postedBy) !== String(userId))
+      return res.status(404).json({ message: "Not found." });
     const draft = await match.pickCv(userId);
     const fit = draft ? await match.fitFor({ userId, draft, job }) : null;
     const saved = await savedIdsFor(userId);
@@ -176,5 +182,172 @@ exports.refresh = async (req, res) => {
   } catch (error) {
     console.error("[JobFeed] refresh error", error?.message);
     return res.status(500).json({ message: "Could not read the careers feeds." });
+  }
+};
+
+// ── The free post-a-job form ─────────────────────────────────────────────────────────────
+
+// What the person who posted a job sees of it.
+const myPost = (job) => ({
+  id: String(job._id),
+  title: job.title,
+  company: job.company,
+  location: job.location,
+  status: job.review?.status || "pending",
+  note: job.review?.status === "rejected" ? job.review?.note || "" : "",
+  live: job.active === true,
+  expiresAt: job.expiresAt || null,
+  createdAt: job.createdAt || null,
+});
+
+// @desc    Post a job (free). It shows once admin has approved it.
+// @route   POST /api/job-feed/posted
+// @access  Private
+exports.createPost = async (req, res) => {
+  try {
+    const userId = req.user._id;
+    const checked = posting.validatePost(req.body || {});
+    if (!checked.ok) {
+      return res.status(400).json({ code: "INVALID_POST", errors: checked.errors });
+    }
+    const [pending, today] = await Promise.all([
+      FeedJob.countDocuments({ postedBy: userId, provider: "posted", "review.status": "pending" }),
+      FeedJob.countDocuments({
+        postedBy: userId,
+        provider: "posted",
+        createdAt: { $gte: new Date(Date.now() - 24 * 60 * 60 * 1000) },
+      }),
+    ]);
+    if (pending >= posting.MAX_PENDING_PER_USER || today >= posting.MAX_POSTS_PER_DAY) {
+      return res.status(429).json({ code: "TOO_MANY_POSTS" });
+    }
+    const { key, externalId, board } = posting.newKey(userId);
+    const job = await FeedJob.create({
+      ...checked.job,
+      key,
+      externalId,
+      board,
+      provider: "posted",
+      postedBy: userId,
+      active: false,
+      postedAt: null,
+      review: { status: "pending" },
+    });
+    return res.status(201).json({ post: myPost(job) });
+  } catch (error) {
+    console.error("[JobFeed] createPost error", error?.message);
+    return res.status(500).json({ message: "Could not post this job." });
+  }
+};
+
+// @desc    The jobs I posted, and where each one stands
+// @route   GET /api/job-feed/posted/mine
+// @access  Private
+exports.myPosts = async (req, res) => {
+  try {
+    const rows = await FeedJob.find({ postedBy: req.user._id, provider: "posted" })
+      .sort({ createdAt: -1 })
+      .limit(50)
+      .lean();
+    return res.json({ posts: rows.map(myPost) });
+  } catch (error) {
+    console.error("[JobFeed] myPosts error", error?.message);
+    return res.status(500).json({ message: "Could not load your posts." });
+  }
+};
+
+// @desc    Take down a job I posted
+// @route   DELETE /api/job-feed/posted/:id
+// @access  Private
+exports.withdrawPost = async (req, res) => {
+  try {
+    const { id } = req.params;
+    if (!mongoose.Types.ObjectId.isValid(id))
+      return res.status(404).json({ message: "Not found." });
+    const result = await FeedJob.updateOne(
+      { _id: id, postedBy: req.user._id, provider: "posted" },
+      { $set: { active: false, "review.status": "withdrawn" } }
+    );
+    if (!result?.matchedCount) return res.status(404).json({ message: "Not found." });
+    return res.json({ withdrawn: true });
+  } catch (error) {
+    console.error("[JobFeed] withdrawPost error", error?.message);
+    return res.status(500).json({ message: "Could not take this job down." });
+  }
+};
+
+// @desc    Posted jobs for admin to read (pending first)
+// @route   GET /api/job-feed/posted/review?status=pending
+// @access  Admin
+exports.reviewList = async (req, res) => {
+  try {
+    const status = ["pending", "approved", "rejected", "withdrawn"].includes(req.query.status)
+      ? req.query.status
+      : "pending";
+    const rows = await FeedJob.find({ provider: "posted", "review.status": status })
+      .sort({ createdAt: status === "pending" ? 1 : -1 })
+      .limit(100)
+      .lean();
+    return res.json({
+      posts: rows.map((j) => ({
+        ...myPost(j),
+        description: j.description,
+        employmentType: j.employmentType,
+        remote: !!j.remote,
+        url: j.url || "",
+        applyEmail: j.applyEmail || "",
+        contactEmail: j.contactEmail || "",
+        postedBy: j.postedBy ? String(j.postedBy) : null,
+      })),
+    });
+  } catch (error) {
+    console.error("[JobFeed] reviewList error", error?.message);
+    return res.status(500).json({ message: "Could not load posted jobs." });
+  }
+};
+
+// @desc    Approve or turn down a posted job
+// @route   POST /api/job-feed/posted/:id/review  { decision: "approve"|"reject", note }
+// @access  Admin
+exports.reviewPost = async (req, res) => {
+  try {
+    const { id } = req.params;
+    if (!mongoose.Types.ObjectId.isValid(id))
+      return res.status(404).json({ message: "Not found." });
+    const decision = req.body?.decision;
+    if (!["approve", "reject"].includes(decision))
+      return res.status(400).json({ message: "Say approve or reject." });
+    const now = new Date();
+    const set =
+      decision === "approve"
+        ? {
+            active: true,
+            postedAt: now,
+            lastSeenAt: now,
+            expiresAt: new Date(now.getTime() + posting.POSTED_DAYS * 24 * 60 * 60 * 1000),
+            "review.status": "approved",
+            "review.note": "",
+          }
+        : {
+            active: false,
+            "review.status": "rejected",
+            "review.note": String(req.body?.note || "")
+              .trim()
+              .slice(0, 300),
+          };
+    const job = await FeedJob.findOneAndUpdate(
+      {
+        _id: id,
+        provider: "posted",
+        "review.status": { $in: ["pending", "approved", "rejected"] },
+      },
+      { $set: { ...set, "review.reviewedAt": now, "review.reviewedBy": req.user._id } },
+      { new: true }
+    ).lean();
+    if (!job) return res.status(404).json({ message: "Not found." });
+    return res.json({ post: myPost(job) });
+  } catch (error) {
+    console.error("[JobFeed] reviewPost error", error?.message);
+    return res.status(500).json({ message: "Could not save the review." });
   }
 };

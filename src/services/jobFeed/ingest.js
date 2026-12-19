@@ -110,6 +110,12 @@ const ingestAll = async () => {
       { $set: { active: false } }
     );
   }
+  // Jobs posted on ApplyRight come down once their time is up.
+  const expired = await FeedJob.updateMany(
+    { provider: "posted", active: true, expiresAt: { $lte: now } },
+    { $set: { active: false } }
+  );
+  summary.expired = expired?.modifiedCount || 0;
   lastRunAt = Date.now();
   return summary;
 };

@@ -107,9 +107,14 @@ const overlapScore = (profile, job, { grad = false } = {}) => {
 
 const shortlist = async (draft) => {
   const since = new Date(Date.now() - MAX_AGE_DAYS * 24 * 60 * 60 * 1000);
+  const now = new Date();
   const jobs = await FeedJob.find({
     active: true,
-    $or: [{ postedAt: { $gte: since } }, { postedAt: null }],
+    $and: [
+      { $or: [{ postedAt: { $gte: since } }, { postedAt: null }] },
+      // A posted job past its time, before the next read takes it down.
+      { $or: [{ expiresAt: null }, { expiresAt: { $gt: now } }] },
+    ],
   })
     .select("title company location department description postedAt url provider remote")
     .lean();
