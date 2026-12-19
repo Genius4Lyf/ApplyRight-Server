@@ -126,6 +126,9 @@ exports.getJob = async (req, res) => {
     const { id } = req.params;
     if (!mongoose.Types.ObjectId.isValid(id))
       return res.status(404).json({ message: "Not found." });
+    // Opening a job also starts a fresh read of the feeds when the list is stale (after a
+    // restart, the first one does), so stored text catches up without anyone asking.
+    ingest.ensureFresh();
     const job = await FeedJob.findById(id).lean();
     if (!job) return res.status(404).json({ message: "Not found." });
     const userId = req.user._id;
