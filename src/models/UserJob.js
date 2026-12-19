@@ -10,6 +10,18 @@ const userJobSchema = new mongoose.Schema(
     weekKey: { type: String, default: null },
     draftId: { type: mongoose.Schema.Types.ObjectId, ref: "DraftCV", default: null },
     jobIds: { type: [mongoose.Schema.Types.ObjectId], default: [] },
+    // Which CVs the week was built from, and which CV each job was matched with.
+    cvKey: { type: String, default: "" },
+    picks: {
+      type: [
+        {
+          _id: false,
+          jobId: { type: mongoose.Schema.Types.ObjectId, ref: "FeedJob" },
+          draftId: { type: mongoose.Schema.Types.ObjectId, ref: "DraftCV" },
+        },
+      ],
+      default: [],
+    },
     // kind "saved"
     jobId: { type: mongoose.Schema.Types.ObjectId, ref: "FeedJob", default: null },
   },
