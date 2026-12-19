@@ -302,7 +302,7 @@ describe("matching jobs to a CV", () => {
   });
 
   it("builds the week from the closest jobs, best fits first, and keeps it", async () => {
-    DraftCV.findOne.mockReturnValue(chain(draft));
+    DraftCV.find.mockReturnValue(chain([draft]));
     UserJob.findOne.mockReturnValue(lean(null));
     UserJob.updateOne.mockResolvedValue({});
     JobFit.updateOne.mockResolvedValue({});
@@ -332,19 +332,67 @@ describe("matching jobs to a CV", () => {
     expect(aiService.callModel.mock.calls[0][1].user).not.toContain("Rocket");
     expect(UserJob.updateOne).toHaveBeenCalledWith(
       { userId, kind: "week", weekKey: "2026-12-14" },
-      { $set: { draftId: "d1", jobIds: ["j2", "j1"] } },
+      {
+        $set: {
+          draftId: "d1",
+          cvKey: "d1",
+          jobIds: ["j2", "j1"],
+          picks: [
+            { jobId: "j2", draftId: "d1" },
+            { jobId: "j1", draftId: "d1" },
+          ],
+        },
+      },
       { upsert: true }
     );
   });
 
   it("reuses this week's list when the CV has not changed", async () => {
-    DraftCV.findOne.mockReturnValue(chain(draft));
+    DraftCV.find.mockReturnValue(chain([draft]));
     UserJob.findOne.mockReturnValue(
-      lean({ draftId: "d1", jobIds: ["j9"], updatedAt: new Date("2026-12-18T12:00:00Z") })
+      lean({
+        draftId: "d1",
+        cvKey: "d1",
+        jobIds: ["j9"],
+        updatedAt: new Date("2026-12-18T12:00:00Z"),
+      })
     );
     const feed = await match.weeklyFeed(userId, { now: new Date("2026-12-19T12:00:00Z") });
     expect(feed.jobIds).toEqual(["j9"]);
     expect(aiService.callModel).not.toHaveBeenCalled();
+  });
+
+  it("matches each job with whichever CV fits it best, and names that CV", async () => {
+    const sales = {
+      _id: "d2",
+      title: "Sales CV",
+      updatedAt: new Date("2026-12-17"),
+      experience: [{ title: "Sales Executive", description: "Closed deals, met sales targets" }],
+    };
+    const ranked = match.ranked([{ ...draft, title: "Service CV" }, sales]);
+    expect(
+      match.bestCvFor({ title: "Sales Executive", description: "sales targets" }, ranked).cv._id
+    ).toBe("d2");
+    expect(
+      match.bestCvFor({ title: "Customer Service Associate", description: "" }, ranked).cv._id
+    ).toBe("d1");
+  });
+
+  it("builds the week again when a CV is added", async () => {
+    const sales = { ...draft, _id: "d2", title: "Sales CV" };
+    DraftCV.find.mockReturnValue(chain([draft, sales]));
+    UserJob.findOne.mockReturnValue(
+      lean({
+        cvKey: "d1",
+        jobIds: ["j9"],
+        updatedAt: new Date("2026-12-19T11:00:00Z"),
+      })
+    );
+    FeedJob.find.mockReturnValue(chain([]));
+    UserJob.updateOne.mockResolvedValue({});
+    const feed = await match.weeklyFeed(userId, { now: new Date("2026-12-19T12:00:00Z") });
+    expect(feed.jobIds).toEqual([]);
+    expect(UserJob.updateOne.mock.calls[0][1].$set.cvKey).toBe("d1,d2");
   });
 
   it("asks the model never to count a requirement the CV does not show", () => {
@@ -375,8 +423,10 @@ describe("the job feed endpoints", () => {
   it("returns this week's cards with their fit and saved state", async () => {
     const spy = jest.spyOn(match, "weeklyFeed").mockResolvedValue({
       cv: { _id: "d1", title: "My CV" },
+      cvs: [{ _id: "d1", title: "My CV" }],
       weekOf: "2026-12-14",
       jobIds: ["64b000000000000000000001"],
+      picks: new Map([["64b000000000000000000001", "d1"]]),
     });
     FeedJob.find.mockReturnValue(
       lean([
@@ -395,6 +445,7 @@ describe("the job feed endpoints", () => {
       lean([
         {
           jobId: "64b000000000000000000001",
+          draftId: "d1",
           level: "good",
           requirements: [
             { name: "Degree", met: true },
@@ -412,6 +463,7 @@ describe("the job feed endpoints", () => {
       company: "Moniepoint",
       source: "Company site",
       saved: true,
+      cv: { id: "d1", title: "My CV" },
       fit: {
         level: "good",
         met: 1,
@@ -437,6 +489,51 @@ describe("the job feed endpoints", () => {
       .delete("/api/job-feed/64b000000000000000000001/save")
       .set("Authorization", "Bearer t");
     expect(res.body).toEqual({ saved: false });
+  });
+
+  it("checks a job against the CV that fits it best, or another CV the person picks", async () => {
+    const service = {
+      _id: "64b0000000000000000000d1",
+      title: "Service CV",
+      updatedAt: new Date("2026-12-18"),
+      experience: [{ title: "Customer Service Assistant", description: "calls" }],
+    };
+    const sales = {
+      _id: "64b0000000000000000000d2",
+      title: "Sales CV",
+      updatedAt: new Date("2026-12-17"),
+      experience: [{ title: "Sales Executive", description: "sales targets" }],
+    };
+    DraftCV.find.mockReturnValue(chain([service, sales]));
+    FeedJob.findById.mockReturnValue(
+      lean({
+        _id: "64b000000000000000000001",
+        title: "Sales Executive",
+        company: "Nwafor Motors",
+        description: "Meet sales targets",
+        provider: "greenhouse",
+        url: "https://x/1",
+        active: true,
+      })
+    );
+    JobFit.findOne.mockReturnValue(
+      lean({ level: "good", requirements: [{ name: "Sales", met: true }], cvUpdatedAt: null })
+    );
+    UserJob.find.mockReturnValue({ select: () => lean([]) });
+    axios.get.mockResolvedValue({ data: { jobs: [] } });
+
+    let res = await request(app)
+      .get("/api/job-feed/64b000000000000000000001")
+      .set("Authorization", "Bearer t");
+    expect(res.body.cv).toEqual({ id: "64b0000000000000000000d2", title: "Sales CV" });
+    expect(res.body.bestCvId).toBe("64b0000000000000000000d2");
+    expect(res.body.cvs).toHaveLength(2);
+
+    res = await request(app)
+      .get("/api/job-feed/64b000000000000000000001?cv=64b0000000000000000000d1")
+      .set("Authorization", "Bearer t");
+    expect(res.body.cv.title).toBe("Service CV");
+    expect(res.body.bestCvId).toBe("64b0000000000000000000d2");
   });
 
   it("404s a job id that is not one", async () => {

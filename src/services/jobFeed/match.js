@@ -45,18 +45,25 @@ const weekKey = (now = new Date()) => {
   return monday.toISOString().slice(0, 10);
 };
 
-// The CV jobs are matched to: their newest built CV, else their newest CV with anything in it.
-const pickCv = async (userId) => {
-  const fields =
-    "title studioKind experience projects education skills professionalSummary careerStage targetJob updatedAt";
-  const built = await DraftCV.findOne({ userId, studioKind: "build" })
+// Every CV the person could send, newest first (GENIUS, 2026-12-19: someone may have ten,
+// and each job should be matched with whichever of them fits it best).
+const CV_FIELDS =
+  "title studioKind experience projects education skills professionalSummary careerStage targetJob updatedAt";
+const MAX_CVS = 10;
+const listCvs = async (userId) => {
+  const drafts = await DraftCV.find({ userId })
     .sort({ updatedAt: -1 })
-    .select(fields)
+    .limit(MAX_CVS * 2)
+    .select(CV_FIELDS)
     .lean();
-  if (built && hasSubstance(built)) return built;
-  const any = await DraftCV.find({ userId }).sort({ updatedAt: -1 }).limit(5).select(fields).lean();
-  return (any || []).find(hasSubstance) || null;
+  return (drafts || []).filter(hasSubstance).slice(0, MAX_CVS);
 };
+
+// The newest CV with anything in it.
+const pickCv = async (userId) => (await listCvs(userId))[0] || null;
+
+// The name a person knows a CV by.
+const cvTitle = (cv) => String(cv?.title || cv?.targetJob?.title || "").trim();
 
 const hasSubstance = (d) =>
   !!d &&
@@ -105,7 +112,22 @@ const overlapScore = (profile, job, { grad = false } = {}) => {
   return score;
 };
 
-const shortlist = async (draft) => {
+// Word profiles for each CV, worked out once per request.
+const ranked = (cvs) =>
+  cvs.map((cv) => ({ cv, profile: cvProfile(cv), grad: cv.careerStage === "grad" }));
+
+// The CV that shares the most of a job's words. Ties go to the newest.
+const bestCvFor = (job, rankedCvs) => {
+  let best = null;
+  for (const r of rankedCvs) {
+    const score = overlapScore(r.profile, job, { grad: r.grad });
+    if (!best || score > best.score) best = { cv: r.cv, score };
+  }
+  return best;
+};
+
+// The nearest active jobs to any of the CVs, each with the CV it is closest to.
+const shortlist = async (cvs) => {
   const since = new Date(Date.now() - MAX_AGE_DAYS * 24 * 60 * 60 * 1000);
   const now = new Date();
   const jobs = await FeedJob.find({
@@ -118,14 +140,12 @@ const shortlist = async (draft) => {
   })
     .select("title company location department description postedAt url provider remote")
     .lean();
-  const profile = cvProfile(draft);
-  const grad = draft.careerStage === "grad";
+  const rankedCvs = ranked(Array.isArray(cvs) ? cvs : [cvs]);
   return jobs
-    .map((job) => ({ job, score: overlapScore(profile, job, { grad }) }))
+    .map((job) => ({ job, ...bestCvFor(job, rankedCvs) }))
     .filter((x) => x.score > 0)
     .sort((a, b) => b.score - a.score)
-    .slice(0, SHORTLIST)
-    .map((x) => x.job);
+    .slice(0, SHORTLIST);
 };
 
 const FIT_SYSTEM = `You compare one person's CV with job posts and say, honestly, how well the CV
@@ -213,28 +233,49 @@ const scoreJobs = async ({ userId, draft, jobs }) => {
 const LEVEL_ORDER = { strong: 0, good: 1, stretch: 2 };
 
 /**
- * This week's matches for a person. Built once a week, and again when the CV has changed
- * since (at most every few hours).
- * @returns {Promise<{ cv, weekOf, jobs:Array, fits:Map }>}
+ * This week's matches for a person. Built once a week, and again when their CVs change
+ * (at once for a new or deleted CV, at most every few hours for an edit). Each job is matched
+ * with the CV that fits it best, and `picks` says which.
+ * @returns {Promise<{ cv, cvs, weekOf, jobIds:string[], picks:Map<string,string> }>}
  */
 const weeklyFeed = async (userId, { now = new Date() } = {}) => {
-  const draft = await pickCv(userId);
+  const cvs = await listCvs(userId);
   const week = weekKey(now);
-  if (!draft) return { cv: null, weekOf: week, jobIds: [] };
+  if (!cvs.length) return { cv: null, cvs: [], weekOf: week, jobIds: [], picks: new Map() };
 
+  const cvKey = cvs
+    .map((c) => String(c._id))
+    .sort()
+    .join(",");
+  const newest = Math.max(...cvs.map((c) => new Date(c.updatedAt || 0).getTime()));
   const row = await UserJob.findOne({ userId, kind: "week", weekKey: week }).lean();
-  const cvChanged =
+  const stale =
     row &&
-    (String(row.draftId) !== String(draft._id) ||
-      (draft.updatedAt &&
-        new Date(draft.updatedAt) > new Date(row.updatedAt) &&
+    (row.cvKey !== cvKey ||
+      (newest > new Date(row.updatedAt).getTime() &&
         now - new Date(row.updatedAt) > RESCORE_AFTER_MS));
-  if (row && row.jobIds?.length && !cvChanged) {
-    return { cv: draft, weekOf: week, jobIds: row.jobIds.map(String) };
+  if (row && row.jobIds?.length && !stale) {
+    return {
+      cv: cvs[0],
+      cvs,
+      weekOf: week,
+      jobIds: row.jobIds.map(String),
+      picks: new Map((row.picks || []).map((p) => [String(p.jobId), String(p.draftId)])),
+    };
   }
 
-  const candidates = await shortlist(draft);
-  const fits = await scoreJobs({ userId, draft, jobs: candidates });
+  const candidates = await shortlist(cvs);
+  const byCv = new Map();
+  for (const c of candidates) {
+    const id = String(c.cv._id);
+    if (!byCv.has(id)) byCv.set(id, { cv: c.cv, jobs: [] });
+    byCv.get(id).jobs.push(c.job);
+  }
+  const fits = [];
+  for (const { cv, jobs } of byCv.values()) {
+    const stored = await scoreJobs({ userId, draft: cv, jobs });
+    stored.forEach((f) => fits.push({ ...f, draftId: String(cv._id) }));
+  }
   const ordered = fits
     .map((f) => ({
       ...f,
@@ -244,15 +285,22 @@ const weeklyFeed = async (userId, { now = new Date() } = {}) => {
     .sort(
       (a, b) => LEVEL_ORDER[a.level] - LEVEL_ORDER[b.level] || b.met / b.total - a.met / a.total
     )
-    .slice(0, FEED_SIZE)
-    .map((f) => f.jobId);
+    .slice(0, FEED_SIZE);
+  const jobIds = ordered.map((f) => f.jobId);
+  const picks = ordered.map((f) => ({ jobId: f.jobId, draftId: f.draftId }));
 
   await UserJob.updateOne(
     { userId, kind: "week", weekKey: week },
-    { $set: { draftId: draft._id, jobIds: ordered } },
+    { $set: { draftId: cvs[0]._id, cvKey, jobIds, picks } },
     { upsert: true }
   );
-  return { cv: draft, weekOf: week, jobIds: ordered };
+  return {
+    cv: cvs[0],
+    cvs,
+    weekOf: week,
+    jobIds,
+    picks: new Map(picks.map((p) => [String(p.jobId), String(p.draftId)])),
+  };
 };
 
 // The fit for one job, read now if there is none yet or the CV changed since.
@@ -278,6 +326,10 @@ const cvHash = (draft) =>
 
 module.exports = {
   weeklyFeed,
+  listCvs,
+  bestCvFor,
+  ranked,
+  cvTitle,
   fitFor,
   pickCv,
   shortlist,

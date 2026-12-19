@@ -33,7 +33,9 @@ const fitSummary = (fit) =>
       }
     : null;
 
-const card = (job, fit, savedIds) => ({
+const cvRef = (cv) => (cv ? { id: String(cv._id), title: match.cvTitle(cv) } : null);
+
+const card = (job, fit, savedIds, cv = null) => ({
   id: String(job._id),
   title: job.title,
   company: job.company,
@@ -46,6 +48,8 @@ const card = (job, fit, savedIds) => ({
   active: job.active !== false,
   saved: savedIds.has(String(job._id)),
   fit: fitSummary(fit),
+  // The CV this job was matched with: the one of theirs that fits it best.
+  cv: fit ? cvRef(cv) : null,
 });
 
 const savedIdsFor = async (userId) =>
@@ -55,10 +59,14 @@ const savedIdsFor = async (userId) =>
     )
   );
 
-const fitsFor = async (userId, draftId, jobIds) => {
-  if (!draftId || !jobIds.length) return new Map();
-  const fits = await JobFit.find({ userId, draftId, jobId: { $in: jobIds } }).lean();
-  return new Map(fits.map((f) => [String(f.jobId), f]));
+// The stored fit of each job against the CV it is matched with.
+const fitsFor = async (userId, pairs) => {
+  if (!pairs.length) return new Map();
+  const fits = await JobFit.find({
+    userId,
+    $or: pairs.map((p) => ({ jobId: p.jobId, draftId: p.draftId })),
+  }).lean();
+  return new Map(fits.map((f) => [`${f.jobId}:${f.draftId}`, f]));
 };
 
 // @desc    This week's jobs for me
@@ -77,15 +85,23 @@ exports.getFeed = async (req, res) => {
     }
     const jobs = await FeedJob.find({ _id: { $in: feed.jobIds } }).lean();
     const byId = new Map(jobs.map((j) => [String(j._id), j]));
-    const fits = await fitsFor(userId, feed.cv._id, feed.jobIds);
+    const cvById = new Map(feed.cvs.map((c) => [String(c._id), c]));
+    const pickFor = (jobId) => feed.picks.get(String(jobId)) || String(feed.cv._id);
+    const fits = await fitsFor(
+      userId,
+      feed.jobIds.map((jobId) => ({ jobId, draftId: pickFor(jobId) }))
+    );
     const saved = await savedIdsFor(userId);
     return res.json({
-      cv: { id: String(feed.cv._id), title: feed.cv.title || "" },
+      cv: cvRef(feed.cv),
       weekOf: feed.weekOf,
       jobs: feed.jobIds
         .map((id) => byId.get(String(id)))
         .filter((j) => j && j.active !== false)
-        .map((j) => card(j, fits.get(String(j._id)), saved)),
+        .map((j) => {
+          const draftId = pickFor(j._id);
+          return card(j, fits.get(`${j._id}:${draftId}`), saved, cvById.get(draftId));
+        }),
     });
   } catch (error) {
     console.error("[JobFeed] getFeed error", error?.message);
@@ -103,14 +119,22 @@ exports.getSaved = async (req, res) => {
     const ids = rows.map((r) => r.jobId);
     const jobs = await FeedJob.find({ _id: { $in: ids } }).lean();
     const byId = new Map(jobs.map((j) => [String(j._id), j]));
-    const draft = await match.pickCv(userId);
-    const fits = await fitsFor(userId, draft?._id, ids);
+    // Each saved job with the CV of theirs that fits it best.
+    const ranked = match.ranked(await match.listCvs(userId));
+    const list = ids.map((id) => byId.get(String(id))).filter(Boolean);
+    const best = new Map(list.map((j) => [String(j._id), match.bestCvFor(j, ranked)?.cv || null]));
+    const fits = await fitsFor(
+      userId,
+      list
+        .filter((j) => best.get(String(j._id)))
+        .map((j) => ({ jobId: j._id, draftId: best.get(String(j._id))._id }))
+    );
     const saved = new Set(ids.map(String));
     return res.json({
-      jobs: ids
-        .map((id) => byId.get(String(id)))
-        .filter(Boolean)
-        .map((j) => card(j, fits.get(String(j._id)), saved)),
+      jobs: list.map((j) => {
+        const cv = best.get(String(j._id));
+        return card(j, cv ? fits.get(`${j._id}:${cv._id}`) : null, saved, cv);
+      }),
     });
   } catch (error) {
     console.error("[JobFeed] getSaved error", error?.message);
@@ -135,18 +159,25 @@ exports.getJob = async (req, res) => {
     // A posted job nobody has approved yet is seen only by the person who posted it.
     if (job.provider === "posted" && !job.active && String(job.postedBy) !== String(userId))
       return res.status(404).json({ message: "Not found." });
-    const draft = await match.pickCv(userId);
+    // Matched with the CV of theirs that fits this job best, unless they asked to check
+    // another one of their CVs (?cv=).
+    const cvs = await match.listCvs(userId);
+    const best = match.bestCvFor(job, match.ranked(cvs))?.cv || null;
+    const asked = cvs.find((c) => String(c._id) === String(req.query.cv || ""));
+    const draft = asked || best;
     const fit = draft ? await match.fitFor({ userId, draft, job }) : null;
     const saved = await savedIdsFor(userId);
     return res.json({
       job: {
-        ...card(job, fit, saved),
+        ...card(job, fit, saved, draft),
         department: job.department,
         employmentType: job.employmentType,
         description: job.description,
       },
       requirements: fit?.requirements || [],
-      cv: draft ? { id: String(draft._id), title: draft.title || "" } : null,
+      cv: cvRef(draft),
+      bestCvId: best ? String(best._id) : null,
+      cvs: cvs.map(cvRef),
     });
   } catch (error) {
     console.error("[JobFeed] getJob error", error?.message);
