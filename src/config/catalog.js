@@ -294,7 +294,7 @@ const CATALOG = {
   },
   // One-time clean CV download (after the free first download).
   //
-  // ₦500 is the NIGERIAN price only. A confidently-foreign buyer is forced onto USD
+  // ₦200 is the NIGERIAN price only (cut from ₦500 on 2026-12-18, owner's decision). A confidently-foreign buyer is forced onto USD
   // at checkout (createCheckout in billing.controller), so amountUsd is what the rest
   // of the world pays and is deliberately NOT cut alongside it.
   //
@@ -306,7 +306,7 @@ const CATALOG = {
     id: "download_single",
     label: "CV Download",
     purpose: "download",
-    amountNgn: 500,
+    amountNgn: 200,
     amountUsd: 1.5,
     downloads: 1,
   },
