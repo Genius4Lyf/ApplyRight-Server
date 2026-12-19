@@ -157,6 +157,17 @@ describe("reading careers feeds", () => {
     expect(htmlToText("<p>One</p><p>Two &amp; three</p>")).toBe("One\nTwo & three");
   });
 
+  it("reads escaped HTML as feeds send it, with no stray entities or broken bullets", () => {
+    const greenhouse =
+      "&lt;h3&gt;About the role&lt;/h3&gt;&lt;p&gt;We&amp;rsquo;re hiring in Lagos&amp;nbsp;&amp;mdash; join us.&lt;/p&gt;" +
+      "&lt;ul&gt;&lt;li&gt;&lt;p&gt;Excel &amp;amp; Sheets&lt;/p&gt;&lt;/li&gt;&lt;li&gt;&lt;p&gt;2+ years&lt;/p&gt;&lt;/li&gt;&lt;/ul&gt;";
+    const text = htmlToText(greenhouse);
+    expect(text).toBe(
+      "About the role\nWe\u2019re hiring in Lagos \u2014 join us.\n\n• Excel & Sheets\n• 2+ years"
+    );
+    expect(text).not.toMatch(/&[a-z#0-9]+;/i);
+  });
+
   it("keeps only jobs placed in Nigeria, or remote and open to Africa", () => {
     expect(ingest.inNigeria({ location: "Lagos, Nigeria" })).toBe(true);
     expect(ingest.inNigeria({ location: "Warri" })).toBe(true);

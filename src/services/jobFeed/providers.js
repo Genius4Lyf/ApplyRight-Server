@@ -4,26 +4,50 @@
 // a key. Each adapter returns [{ externalId, title, location, remote, department,
 // employmentType, description, url, postedAt }].
 const axios = require("axios");
+const cheerio = require("cheerio");
 
 const TIMEOUT_MS = 15000;
 const MAX_DESCRIPTION = 6000;
 
 // HTML to readable plain text, bounded. The page shows this; the original post has the rest.
-const htmlToText = (html = "") =>
-  String(html || "")
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;|&apos;/g, "'")
-    .replace(/&nbsp;/g, " ")
-    .replace(/<\s*(br|\/p|\/li|\/h\d|\/div)\s*\/?>/gi, "\n")
-    .replace(/<li[^>]*>/gi, "• ")
-    .replace(/<[^>]+>/g, "")
-    .replace(/&amp;/g, "&")
-    .replace(/[ \t]+/g, " ")
-    .replace(/\n\s*\n\s*\n+/g, "\n\n")
-    .trim()
-    .slice(0, MAX_DESCRIPTION);
+//
+// Feeds send HTML in more than one shape. Greenhouse escapes it ("&lt;p&gt;We&amp;rsquo;re"),
+// so it is decoded once to get the tags, the tags become line breaks and bullets, and the
+// text is decoded again for the entities inside it (&rsquo;, &nbsp;, &#8211; and the rest).
+// Decoding is cheerio's, which knows every named entity.
+const decode = (s) =>
+  cheerio
+    .load(
+      `<t>${String(s).replace(/</g, "&lt;")}</t>`,
+      null,
+      false
+    )("t")
+    .text();
+
+const htmlToText = (html = "") => {
+  const markup = decode(String(html || ""));
+  const text = markup
+    .replace(/<\s*(script|style)[^>]*>[\s\S]*?<\s*\/\s*\1\s*>/gi, "")
+    .replace(/<\s*li[^>]*>/gi, "\n• ")
+    .replace(/<\s*(br|\/p|\/li|\/ul|\/ol|\/h\d|\/div|\/tr)\s*\/?>/gi, "\n")
+    .replace(/<\s*h\d[^>]*>/gi, "\n\n")
+    .replace(/<[^>]+>/g, "");
+  return (
+    decode(text)
+      .replace(/\u00a0/g, " ")
+      .split("\n")
+      .map((line) => line.replace(/[ \t]+/g, " ").trim())
+      .join("\n")
+      // A bullet whose text sat in its own <p> inside the <li>.
+      .replace(/•\s*\n+(?=\S)/g, "• ")
+      .replace(/^•\s*$/gm, "")
+      // No blank line between one bullet and the next.
+      .replace(/(^• .*)\n\n+(?=• )/gm, "$1\n")
+      .replace(/\n{3,}/g, "\n\n")
+      .trim()
+      .slice(0, MAX_DESCRIPTION)
+  );
+};
 
 const date = (v) => {
   if (v == null || v === "") return null;
