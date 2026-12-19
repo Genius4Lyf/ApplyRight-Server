@@ -25,7 +25,7 @@ jest.mock("../src/services/ai.service", () => ({
 }));
 jest.mock("jsonwebtoken");
 
-const { readSource, htmlToText } = require("../src/services/jobFeed/providers");
+const { readSource, htmlToText, plainText } = require("../src/services/jobFeed/providers");
 const ingest = require("../src/services/jobFeed/ingest");
 const match = require("../src/services/jobFeed/match");
 const { mergeSources } = require("../src/services/jobFeed/sources");
@@ -166,6 +166,19 @@ describe("reading careers feeds", () => {
       "About the role\nWe\u2019re hiring in Lagos \u2014 join us.\n\n• Excel & Sheets\n• 2+ years"
     );
     expect(text).not.toMatch(/&[a-z#0-9]+;/i);
+  });
+
+  it("leaves the words of a link and drops its address", () => {
+    expect(
+      plainText(
+        "Read our story [https://acme.example/about] and apply.\nSee [our values](https://acme.example/values).\nMore at <https://acme.example> or https://acme.example/jobs ."
+      )
+    ).toBe(
+      "Read our story and apply.\nSee our values.\nMore at acme.example or acme.example/jobs ."
+    );
+    expect(
+      htmlToText('<p>Apply via <a href="https://x.example">https://x.example/apply</a> today.</p>')
+    ).toBe("Apply via x.example/apply today.");
   });
 
   it("keeps only jobs placed in Nigeria, or remote and open to Africa", () => {

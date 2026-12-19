@@ -24,6 +24,38 @@ const decode = (s) =>
     )("t")
     .text();
 
+// Links leave text behind in feed descriptions: "Apply here [https://…]", markdown
+// "[Apply here](https://…)" or "<https://…>". A bracketed address that follows the link's own
+// words goes (the words already say it); a markdown link keeps its words; an address written
+// into a sentence stays, shortened to how people say it ("acme.com/careers").
+const ADDR = String.raw`(?:https?:\/\/|www\.|mailto:)`;
+const short = (url) =>
+  url
+    .replace(/^(?:https?:\/\/)?(?:www\.)?/i, "")
+    .replace(/^mailto:/i, "")
+    .replace(/[/?#]+$/, "");
+const stripLinks = (text = "") =>
+  String(text || "")
+    .replace(new RegExp(String.raw`\[([^\]\n]+)\]\(\s*${ADDR}[^)\s]*\s*\)`, "gi"), "$1")
+    .replace(new RegExp(String.raw`[ \t]*\[\s*${ADDR}[^\]\s]*\s*\]`, "gi"), "")
+    .replace(new RegExp(String.raw`[ \t]*\(\s*${ADDR}[^)\s]*\s*\)`, "gi"), "")
+    .replace(new RegExp(String.raw`<\s*(${ADDR}[^>\s]*)\s*>`, "gi"), (_, u) => short(u))
+    .replace(new RegExp(String.raw`${ADDR}[^\s<>\]\)"']+`, "gi"), (u) => {
+      const tail = u.match(/[.,;:!?]+$/)?.[0] || "";
+      return short(u.slice(0, u.length - tail.length)) + tail;
+    })
+    .replace(/\[\s*\]|\(\s*\)/g, "");
+
+// A feed's own plain text, tidied the same way.
+const plainText = (text = "") =>
+  stripLinks(text)
+    .split("\n")
+    .map((line) => line.replace(/[ \t]+/g, " ").trim())
+    .join("\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim()
+    .slice(0, MAX_DESCRIPTION);
+
 const htmlToText = (html = "") => {
   const markup = decode(String(html || ""));
   const text = markup
@@ -33,7 +65,7 @@ const htmlToText = (html = "") => {
     .replace(/<\s*h\d[^>]*>/gi, "\n\n")
     .replace(/<[^>]+>/g, "");
   return (
-    decode(text)
+    stripLinks(decode(text))
       .replace(/\u00a0/g, " ")
       .split("\n")
       .map((line) => line.replace(/[ \t]+/g, " ").trim())
@@ -97,9 +129,7 @@ const lever = async ({ board }) => {
       remote: j?.workplaceType === "remote" || isRemote(location),
       department: j?.categories?.team || j?.categories?.department || "",
       employmentType: j?.categories?.commitment || "",
-      description: String(j.descriptionPlain || htmlToText(j.description) || "")
-        .trim()
-        .slice(0, MAX_DESCRIPTION),
+      description: htmlToText(j.description) || plainText(j.descriptionPlain),
       url: j.hostedUrl,
       postedAt: date(j.createdAt),
     };
@@ -127,9 +157,7 @@ const ashby = async ({ board }) => {
         remote: j?.isRemote === true || isRemote(location),
         department: j?.department || j?.team || "",
         employmentType: j?.employmentType || "",
-        description: String(j.descriptionPlain || htmlToText(j.descriptionHtml) || "")
-          .trim()
-          .slice(0, MAX_DESCRIPTION),
+        description: htmlToText(j.descriptionHtml) || plainText(j.descriptionPlain),
         url: j.jobUrl || j.applyUrl,
         postedAt: date(j.publishedAt),
       };
@@ -168,4 +196,10 @@ const readSource = async (source) => {
   return jobs.filter((j) => j.externalId && j.title && /^https:\/\//.test(String(j.url || "")));
 };
 
-module.exports = { readSource, htmlToText, ADAPTERS };
+module.exports = {
+  stripLinks,
+  plainText,
+  readSource,
+  htmlToText,
+  ADAPTERS,
+};
