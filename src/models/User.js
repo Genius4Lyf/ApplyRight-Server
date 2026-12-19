@@ -124,11 +124,14 @@ const userSchema = new mongoose.Schema(
         sessionId: { type: String, default: null },
       },
     },
-    // CV PDF downloads. Free users get one clean download (lifetime taste); after
-    // that they buy ₦500 single-download passes or subscribe (paid = unlimited).
+    // CV PDF downloads. Users buy ₦200 single passes or ₦1,000 five-pass bundles, or
+    // subscribe (paid = unlimited).
     downloads: {
       freeDownloadUsed: { type: Boolean, default: false },
       passRemaining: { type: Number, default: 0 },
+      // Size of the current run of purchased passes ("2 of 5 used"). Reset when a
+      // purchase lands on an empty balance. Display only; passRemaining is what spends.
+      passBatchTotal: { type: Number, default: 0 },
     },
     // RETIRED — kept for the data only. This was the one-time taste of the real
     // (JD-keyword-targeted) suggestions in the two-column work-history picker, which

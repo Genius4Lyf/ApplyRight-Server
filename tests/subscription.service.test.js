@@ -117,7 +117,9 @@ describe("subscription.service", () => {
       const payment = { _id: "p3", userId: "u1", planId: "download_single", purpose: "download" };
 
       await subscription.grantEntitlement(payment);
-      const arg = User.updateOne.mock.calls[0][1];
+      // The grant may first reset the pass run (passBatchTotal) on an empty balance; the
+      // $inc is the call that adds the pass.
+      const arg = User.updateOne.mock.calls.map((c) => c[1]).find((u) => u.$inc);
       expect(arg.$inc["downloads.passRemaining"]).toBe(1);
     });
 

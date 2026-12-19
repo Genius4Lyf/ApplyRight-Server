@@ -194,10 +194,21 @@ const grantEntitlement = async (payment) => {
       }
     );
   } else if (item.purpose === "download") {
-    // Download pass: add clean-download credits, nothing else.
+    // Download pass(es): add clean-download credits, nothing else.
+    //
+    // passBatchTotal is the size of the current run of passes, so the app can say
+    // "2 of 5 used". A purchase on an empty balance starts a new run; one made while
+    // passes are left adds to the run. Two steps, and safe without a transaction:
+    // consumeDownload only decrements from 1 or more, so nothing can spend between the
+    // reset (which only matches an empty balance) and the $inc that follows it.
+    const n = item.downloads || 0;
+    await User.updateOne(
+      { _id: payment.userId, "downloads.passRemaining": { $lte: 0 } },
+      { $set: { "downloads.passBatchTotal": 0 } }
+    );
     await User.updateOne(
       { _id: payment.userId },
-      { $inc: { "downloads.passRemaining": item.downloads || 0 } }
+      { $inc: { "downloads.passRemaining": n, "downloads.passBatchTotal": n } }
     );
   } else if (item.purpose === "credit") {
     // Credit top-up: add to the PERSISTENT wallet (never reset). Money already
@@ -245,11 +256,16 @@ const grantEntitlement = async (payment) => {
  */
 const downloadStatus = (user) => {
   const unlimited = isPaidActive(user);
-  const passRemaining = user?.downloads?.passRemaining || 0;
-  // Free downloads removed — web users pay ₦200/CV (single pass) or subscribe.
+  const passRemaining = Math.max(0, user?.downloads?.passRemaining || 0);
+  // The current run of passes. An admin grant tops up passRemaining without touching
+  // passBatchTotal, so the total is never allowed to read below what is left.
+  const passTotal = Math.max(user?.downloads?.passBatchTotal || 0, passRemaining);
+  // Free downloads removed — web users pay ₦200/CV (single pass), ₦1,000 for 5, or subscribe.
   return {
     unlimited,
     passRemaining,
+    passTotal,
+    passUsed: passTotal - passRemaining,
     freeAvailable: false,
     canDownload: unlimited || passRemaining > 0,
   };
