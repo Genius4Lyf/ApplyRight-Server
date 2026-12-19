@@ -22,6 +22,14 @@ const FREE_TASTE_SEC = 300; // 5 minutes
 // budgetCap = min(cap, balance) — and ARIA_LIVE_MAX_SESSION_SEC backstops both.
 const ARIA_CALL_MAX_SESSION_SEC = 600; // 10 minutes
 
+// Aria calls paid in CREDITS (voice plan stage 4, owner's decision 2026-12-19): 8 credits a
+// minute, billed per 30 seconds, time on hold free. Minutes someone already bought are used
+// first; credits pay for the rest. No free minutes.
+const ARIA_CALL_CREDITS_PER_MINUTE = 8;
+const ARIA_CALL_BILLING_BLOCK_SEC = 30;
+const ARIA_CALL_CREDITS_PER_BLOCK =
+  (ARIA_CALL_CREDITS_PER_MINUTE * ARIA_CALL_BILLING_BLOCK_SEC) / 60; // 4
+
 // Minimum interview length (seconds) before the AI scorecard ("review") is run.
 // The grading call is the costly part of a session, so we only spend it once the
 // candidate has done a substantial interview — this stops "End & review" from
@@ -520,6 +528,9 @@ module.exports = {
   CATALOG,
   FREE_TASTE_SEC,
   ARIA_CALL_MAX_SESSION_SEC,
+  ARIA_CALL_CREDITS_PER_MINUTE,
+  ARIA_CALL_BILLING_BLOCK_SEC,
+  ARIA_CALL_CREDITS_PER_BLOCK,
   MIN_REVIEW_SEC,
   MAX_SESSION_SEC_BY_TIER,
   EST_COST_NGN_PER_MIN,

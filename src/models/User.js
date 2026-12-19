@@ -122,6 +122,12 @@ const userSchema = new mongoose.Schema(
         // The OpenAI session this reservation is bound to, so the sideband that closes
         // it and the reconcile that settles it are talking about the same call.
         sessionId: { type: String, default: null },
+        // How the reservation was paid (voice plan stage 4): seconds taken from bought
+        // minutes, and credits held for the rest. Settlement spends minutes first and
+        // returns unused 30-second blocks of credits. A reservation without these was all
+        // minutes.
+        minutesSec: { type: Number, default: null },
+        creditsReserved: { type: Number, default: 0 },
       },
     },
     // CV PDF downloads. Free users get one clean download (lifetime taste); after

@@ -53,6 +53,8 @@ const TRANSACTION_TYPES = Object.freeze({
   // the generic "usage" so the admin charts can see how often people pay to protect
   // their work — the whole question this feature was built to answer.
   DUPLICATE_CV: "duplicate_cv",
+  // Aria calls paid in credits: the hold when a call starts, and the unused part returned.
+  ARIA_CALL: "aria_call",
 });
 
 // The array form Mongoose's `enum` validator wants.
