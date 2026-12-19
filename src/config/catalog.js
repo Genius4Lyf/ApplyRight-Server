@@ -449,8 +449,7 @@ const LEGACY_MODEL_ALIASES = Object.freeze({
   "gpt-4o-mini": "gpt-6-luna",
   "gpt-4o": "gpt-6.1-terra",
 });
-const canonicalModelId = (id) =>
-  (typeof id === "string" && LEGACY_MODEL_ALIASES[id]) || id;
+const canonicalModelId = (id) => (typeof id === "string" && LEGACY_MODEL_ALIASES[id]) || id;
 
 // The same retirement, one level down: a raw OpenAI API model name. This is the last line
 // of defence in front of the API — it catches an AI_MODEL / AI_MODEL_STRONG env var, or an

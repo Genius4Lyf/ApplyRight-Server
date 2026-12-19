@@ -24,7 +24,10 @@ describe("resolveModelId — session > draft > user > default", () => {
   });
   it("else the draft's stored model", () => {
     expect(
-      ms.resolveModelId({ draft: { studioModelId: "gpt-6.1-terra" }, user: { aiModelId: "kimi-k2.5" } })
+      ms.resolveModelId({
+        draft: { studioModelId: "gpt-6.1-terra" },
+        user: { aiModelId: "kimi-k2.5" },
+      })
     ).toBe("gpt-6.1-terra");
   });
   it("else the user default, else DEFAULT_MODEL", () => {

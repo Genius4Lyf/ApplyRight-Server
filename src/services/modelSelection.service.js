@@ -9,12 +9,7 @@
 //    their (higher) tier cost is charged even on a paid plan (paid simply draws its
 //    allowance first, via spendCredits). Light on a paid plan draws the allowance too;
 //    the "unlimited" feel is the included allowance, not a skip.
-const {
-  DEFAULT_MODEL,
-  MODEL_TIERS,
-  alwaysMeters,
-  canonicalModelId,
-} = require("../config/catalog");
+const { DEFAULT_MODEL, MODEL_TIERS, alwaysMeters, canonicalModelId } = require("../config/catalog");
 const settingsService = require("./settings.service");
 const subscription = require("./subscription.service");
 
