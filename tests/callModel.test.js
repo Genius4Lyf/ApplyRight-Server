@@ -64,9 +64,9 @@ describe("callModel — routes to the correct provider client", () => {
   });
 
   it("an OpenAI model → openai chat.completions with its apiModel", async () => {
-    const out = await ai.callModel("gpt-4o", { user: "hi" });
+    const out = await ai.callModel("gpt-6.1-terra", { user: "hi" });
     expect(out).toBe("openai-out");
-    expect(mockOpenAICreate).toHaveBeenCalledWith(expect.objectContaining({ model: "gpt-4o" }));
+    expect(mockOpenAICreate).toHaveBeenCalledWith(expect.objectContaining({ model: "gpt-6.1-terra" }));
   });
 
   it("claude-sonnet-5 → anthropic messages.create with prompt caching on the system block", async () => {
@@ -220,10 +220,10 @@ describe("callModel — routes to the correct provider client", () => {
   });
 
   it("a model whose provider key is missing FALLS BACK to the default (openai), never mock", async () => {
-    // MOONSHOT_API_KEY is unset → kimi falls back to DEFAULT_MODEL (gpt-4o-mini / openai).
+    // MOONSHOT_API_KEY is unset → kimi falls back to DEFAULT_MODEL (gpt-6-luna / openai).
     await ai.callModel("kimi-k2.5", { user: "hi" });
     expect(mockOpenAICreate).toHaveBeenCalledWith(
-      expect.objectContaining({ model: "gpt-4o-mini" })
+      expect.objectContaining({ model: "gpt-6-luna" })
     );
   });
 });

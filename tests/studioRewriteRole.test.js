@@ -102,7 +102,7 @@ describe("POST /api/studio/rewrite-role", () => {
     SystemSettings.findOne.mockResolvedValue({ maintenanceMode: false });
     class AIUnavailableError extends Error {}
     aiService.AIUnavailableError = AIUnavailableError;
-    aiService.resolveTextModel.mockReturnValue("gpt-4o-mini");
+    aiService.resolveTextModel.mockReturnValue("gpt-6-luna");
     aiService.buildRoleBrief?.mockResolvedValue?.(null);
     aiService.rewriteRoleBullets.mockResolvedValue([ROW_CHANGED, ROW_UNCHANGED]);
     draft = buildDraft();

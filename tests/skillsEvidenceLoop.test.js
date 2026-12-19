@@ -83,7 +83,7 @@ const generationPrompt = () =>
 
 const run = (options = {}) =>
   ai.generateSkillsFromContext(EDUCATION, EXPERIENCE, PROJECTS, "", false, {
-    modelId: "gpt-4o-mini",
+    modelId: "gpt-6-luna",
     meta: {},
     ...options,
   });
@@ -259,7 +259,7 @@ describe("the raw JD is truncated like every other JD prompt", () => {
 
     const huge = "ward duties ".repeat(4000); // ~48k chars
     await ai.generateSkillsFromContext(EDUCATION, EXPERIENCE, PROJECTS, huge, false, {
-      modelId: "gpt-4o-mini",
+      modelId: "gpt-6-luna",
       meta: {},
     });
 
@@ -429,7 +429,7 @@ describe("what people in the user's roles normally know reaches the prompt", () 
       .mockResolvedValueOnce(skillsReply({ suggestions: [], confirmationCandidates: [] }))
       .mockResolvedValueOnce(categoriesReply());
     await ai.generateSkillsFromContext(EDUCATION, EXPERIENCE, PROJECTS, "Maintenance role", false, {
-      modelId: "gpt-4o-mini",
+      modelId: "gpt-6-luna",
       meta: {},
       brief: BRIEF,
       roleCanon: CANON,

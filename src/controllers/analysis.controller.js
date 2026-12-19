@@ -534,7 +534,7 @@ const runCVGenerationPipeline = async ({
 }) => {
   const userId = user._id;
   const applicationId = application._id;
-  // tier-based text model (paid/agent → gpt-4o, free → gpt-4o-mini) — flows to
+  // tier-based text model (paid/agent → gpt-6.1-terra, free → gpt-6-luna) — flows to
   // every callJSON/callText in this CV-generation pipeline via meta.model.
   const meta = { userId, applicationId, model: aiService.resolveTextModel(user), lang };
   const COSTS = await settingsService.getCreditCosts();

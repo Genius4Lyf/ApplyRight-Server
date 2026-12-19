@@ -103,7 +103,7 @@ describe("Aria Studio — scan & recompute", () => {
     Transaction.create.mockResolvedValue({});
     SystemSettings.findOne.mockResolvedValue({ maintenanceMode: false });
     aiService.analyzeProfile.mockResolvedValue(AI_RESULT);
-    aiService.resolveTextModel.mockReturnValue("gpt-4o-mini");
+    aiService.resolveTextModel.mockReturnValue("gpt-6-luna");
     draft = buildDraft();
     DraftCV.findById.mockResolvedValue(draft);
   });

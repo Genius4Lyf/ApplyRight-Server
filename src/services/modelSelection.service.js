@@ -9,19 +9,24 @@
 //    their (higher) tier cost is charged even on a paid plan (paid simply draws its
 //    allowance first, via spendCredits). Light on a paid plan draws the allowance too;
 //    the "unlimited" feel is the included allowance, not a skip.
-const { DEFAULT_MODEL, MODEL_TIERS, alwaysMeters } = require("../config/catalog");
+const { DEFAULT_MODEL, MODEL_TIERS, alwaysMeters, canonicalModelId } = require("../config/catalog");
 const settingsService = require("./settings.service");
 const subscription = require("./subscription.service");
 
 // Resolve the effective model id for a request: an explicit per-call/session choice wins,
 // else the draft's stored session model, else the user's saved default, else DEFAULT_MODEL.
+// A retired id stored before the GPT-6 move (gpt-4o-mini → gpt-6-luna) resolves to the
+// model that replaced it, so the user keeps the rung they picked.
 const resolveModelId = ({ sessionModelId, draft, user } = {}) =>
-  sessionModelId || draft?.studioModelId || user?.aiModelId || DEFAULT_MODEL;
+  canonicalModelId(sessionModelId || draft?.studioModelId || user?.aiModelId || DEFAULT_MODEL);
 
 // Gate a model id against the admin-resolved registry: it must EXIST and be `exposed`.
 // Returns { ok, modelId, tier, row }. Callers reject an un-exposed/unknown model (400)
 // rather than silently substituting — the client never dictates which model runs.
-const gateModel = async (modelId) => {
+const gateModel = async (requestedId) => {
+  // Gate (and report back) the CURRENT id, so a caller that persists the result stores
+  // gpt-6-luna rather than writing the retired gpt-4o-mini back to the draft.
+  const modelId = canonicalModelId(requestedId);
   const models = await settingsService.getModels();
   const row = models[modelId];
   if (!row || row.exposed !== true) {

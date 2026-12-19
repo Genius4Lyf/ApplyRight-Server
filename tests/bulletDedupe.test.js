@@ -43,7 +43,7 @@ const opts = (over = {}) => ({
   role: "Wireline Field Operator",
   returnDetails: true,
   existingBullets: ON_CV,
-  meta: { modelId: "gpt-4o-mini" },
+  meta: { modelId: "gpt-6-luna" },
   ...over,
 });
 

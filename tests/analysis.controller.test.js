@@ -73,7 +73,7 @@ describe("analysis.controller — money correctness", () => {
     User.updateOne.mockResolvedValue({ modifiedCount: 1 });
     Transaction.create.mockResolvedValue({});
     SystemSettings.findOne.mockResolvedValue({ maintenanceMode: false });
-    aiService.resolveTextModel.mockReturnValue("gpt-4o-mini");
+    aiService.resolveTextModel.mockReturnValue("gpt-6-luna");
   });
 
   describe("POST /api/analysis/analyze — with jobId (ANALYSIS rate)", () => {
@@ -452,7 +452,7 @@ describe("analysis.controller — money correctness", () => {
       // On `model`, deliberately: that is an OpenAI model NAME, and the legacy path it
       // takes talks to the OpenAI client directly. Only a catalog id needs the dispatcher.
       const options = aiService.generateCoverLetter.mock.calls[0][2];
-      expect(options.model).toBe("gpt-4o-mini");
+      expect(options.model).toBe("gpt-6-luna");
       expect(options.modelId).toBeUndefined();
     });
 

@@ -17,33 +17,56 @@ describe("resolveModelId — session > draft > user > default", () => {
     expect(
       ms.resolveModelId({
         sessionModelId: "gpt-5",
-        draft: { studioModelId: "gpt-4o" },
+        draft: { studioModelId: "gpt-6.1-terra" },
         user: { aiModelId: "kimi-k2.5" },
       })
     ).toBe("gpt-5");
   });
   it("else the draft's stored model", () => {
     expect(
-      ms.resolveModelId({ draft: { studioModelId: "gpt-4o" }, user: { aiModelId: "kimi-k2.5" } })
-    ).toBe("gpt-4o");
+      ms.resolveModelId({
+        draft: { studioModelId: "gpt-6.1-terra" },
+        user: { aiModelId: "kimi-k2.5" },
+      })
+    ).toBe("gpt-6.1-terra");
   });
   it("else the user default, else DEFAULT_MODEL", () => {
     expect(ms.resolveModelId({ user: { aiModelId: "kimi-k2.5" } })).toBe("kimi-k2.5");
-    expect(ms.resolveModelId({})).toBe("gpt-4o-mini");
+    expect(ms.resolveModelId({})).toBe("gpt-6-luna");
+  });
+});
+
+describe("a pick stored before the GPT-6 move", () => {
+  beforeEach(() => {
+    settings.getModels.mockResolvedValue({ "gpt-6-luna": { tier: "light", exposed: true } });
+  });
+
+  it("resolves a retired id to the model that replaced it", () => {
+    expect(ms.resolveModelId({ user: { aiModelId: "gpt-4o-mini" } })).toBe("gpt-6-luna");
+    expect(ms.resolveModelId({ draft: { studioModelId: "gpt-4o" } })).toBe("gpt-6.1-terra");
+  });
+
+  // setModel persists gate.modelId, so this is what stops gpt-4o-mini being written back.
+  it("gates a retired id as its replacement and reports the new id", async () => {
+    expect(await ms.gateModel("gpt-4o-mini")).toMatchObject({
+      ok: true,
+      modelId: "gpt-6-luna",
+      tier: "light",
+    });
   });
 });
 
 describe("gateModel — server rejects an unexposed/unknown model", () => {
   beforeEach(() => {
     settings.getModels.mockResolvedValue({
-      "gpt-4o-mini": { tier: "light", exposed: true },
+      "gpt-6-luna": { tier: "light", exposed: true },
       "gpt-5": { tier: "flagship", exposed: true },
       secret: { tier: "flagship", exposed: false },
     });
   });
 
   it("accepts an exposed model and reports its tier", async () => {
-    expect(await ms.gateModel("gpt-4o-mini")).toMatchObject({ ok: true, tier: "light" });
+    expect(await ms.gateModel("gpt-6-luna")).toMatchObject({ ok: true, tier: "light" });
     expect(await ms.gateModel("gpt-5")).toMatchObject({ ok: true, tier: "flagship" });
   });
   it("rejects a hidden model and an unknown id", async () => {
@@ -55,7 +78,7 @@ describe("gateModel — server rejects an unexposed/unknown model", () => {
 describe("resolveForAction — stale/hidden pick falls back to the default, priced by tier", () => {
   beforeEach(() => {
     settings.getModels.mockResolvedValue({
-      "gpt-4o-mini": { tier: "light", exposed: true },
+      "gpt-6-luna": { tier: "light", exposed: true },
       "gpt-5": { tier: "flagship", exposed: true },
       hidden: { tier: "flagship", exposed: false },
     });
@@ -77,7 +100,7 @@ describe("resolveForAction — stale/hidden pick falls back to the default, pric
         : { ANALYSIS: 10, GENERATE_SUMMARY: 3, GENERATE_SKILLS: 10, ARIA_CHAT_MESSAGE: 1 }
     );
     const flag = (action) => ms.resolveForAction({ action, sessionModelId: "gpt-5" });
-    const light = (action) => ms.resolveForAction({ action, sessionModelId: "gpt-4o-mini" });
+    const light = (action) => ms.resolveForAction({ action, sessionModelId: "gpt-6-luna" });
     expect((await flag("ANALYSIS")).cost).toBe(15);
     expect((await light("ANALYSIS")).cost).toBe(10);
     expect((await flag("GENERATE_SUMMARY")).cost).toBe(5);

@@ -57,7 +57,7 @@ const turn = (over = {}) =>
     stepLabel: "projects",
     cvSummary: "0 roles, 1 project.",
     brief: null,
-    meta: { modelId: "gpt-4o-mini" },
+    meta: { modelId: "gpt-6-luna" },
     ...over,
   });
 

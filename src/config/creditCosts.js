@@ -80,7 +80,8 @@ const DEFAULT_CREDIT_COSTS = Object.freeze({
 //
 // Priced from what the model actually costs to run, not from a round number: gpt-5-mini is
 // about 2x gpt-4o-mini per turn ($0.25/$2.00 per 1M against $0.15/$0.60), where Sonnet is
-// about 14x. So every entry here sits strictly between its light and flagship price,
+// about 14x. (Measured when gpt-4o-mini was Standard; GPT-6 Luna, which replaced it, is
+// cheaper again at $0.10/$0.50, so these gaps only widened in the margin's favour.) So every entry here sits strictly between its light and flagship price,
 // except the two where flagship is already only 2 and there is no room in between.
 //
 // It ALWAYS meters — see `alwaysMeters` in the catalog. That is the point of the tier: a
