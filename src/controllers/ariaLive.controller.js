@@ -24,7 +24,13 @@ const crypto = require("crypto");
 const UserModel = require("../models/User");
 const Transaction = require("../models/Transaction");
 const DraftCV = require("../models/DraftCV");
-const { ARIA_CALL_MAX_SESSION_SEC } = require("../config/catalog");
+const {
+  ARIA_CALL_MAX_SESSION_SEC,
+  ARIA_CALL_BILLING_BLOCK_SEC,
+  ARIA_CALL_CREDITS_PER_BLOCK,
+} = require("../config/catalog");
+const subscription = require("../services/subscription.service");
+const { TRANSACTION_TYPES } = require("../config/transactionTypes");
 const ariaLive = require("../services/ariaLive.service");
 const ariaVoice = require("../services/ariaVoice.service");
 const buildCall = require("../services/ariaBuildCall.service");
@@ -131,17 +137,30 @@ const settleReservation = async ({ userId, reservationId, usedSec }) => {
   // The clamp is the trust boundary: a reported duration can only ever REDUCE what was
   // already debited, never extend it into minutes the user has not got.
   const used = Math.min(Math.max(0, Math.round(Number(usedSec) || 0)), reservedSec);
-  const refund = reservedSec - used;
 
-  // Paid minutes are the only bucket. A reservation in any other mode can only be a free-taste
-  // call started before the taste was removed; it settles, but nothing is refunded into a
-  // balance that no longer exists.
-  const refundInc = ar.mode === "paid" ? { "ariaCall.secondsRemaining": refund } : null;
+  // Bought minutes are spent first, then credits in 30-second blocks. A reservation stored
+  // before credits paid for calls has no minutesSec: it was all minutes.
+  const minutesSec = ar.minutesSec == null ? reservedSec : Math.max(0, Number(ar.minutesSec));
+  const creditsReserved = Math.max(0, Number(ar.creditsReserved) || 0);
+  const usedMinutes = Math.min(used, minutesSec);
+  const minutesRefund = minutesSec - usedMinutes;
+  const creditsUsed = Math.min(
+    creditsReserved,
+    Math.ceil((used - usedMinutes) / ARIA_CALL_BILLING_BLOCK_SEC) * ARIA_CALL_CREDITS_PER_BLOCK
+  );
+  const creditsRefund = creditsReserved - creditsUsed;
+
+  // Paid minutes are the only minutes bucket. A reservation in any other mode can only be a
+  // free-taste call started before the taste was removed; it settles, but nothing is refunded
+  // into a balance that no longer exists.
+  const inc = {};
+  if (minutesRefund > 0 && ar.mode === "paid") inc["ariaCall.secondsRemaining"] = minutesRefund;
+  if (creditsRefund > 0) inc.credits = creditsRefund;
 
   const settled = await UserModel.updateOne(
     { _id: userId, "ariaCall.activeReservation.reservationId": reservationId },
     {
-      ...(refund > 0 && refundInc ? { $inc: refundInc } : {}),
+      ...(Object.keys(inc).length ? { $inc: inc } : {}),
       $set: {
         "ariaCall.activeReservation": {
           reservationId: null,
@@ -149,6 +168,8 @@ const settleReservation = async ({ userId, reservationId, usedSec }) => {
           startedAt: null,
           mode: null,
           sessionId: null,
+          minutesSec: null,
+          creditsReserved: 0,
         },
       },
     }
@@ -165,10 +186,37 @@ const settleReservation = async ({ userId, reservationId, usedSec }) => {
       description: `Aria call ${used}s`,
       status: "completed",
     });
+    if (creditsRefund > 0) {
+      await Transaction.create({
+        userId,
+        amount: creditsRefund,
+        type: TRANSACTION_TYPES.ARIA_CALL,
+        description: `Aria call: unused time returned (${creditsUsed} of ${creditsReserved} credits used)`,
+        status: "completed",
+      });
+    }
   } catch (err) {
     console.error("[AriaLive] usage transaction failed", err?.message);
   }
   return true;
+};
+
+// Give back credits held for a call that never started. To the wallet, which never expires,
+// whichever bucket they came from.
+const returnCredits = async (userId, credits) => {
+  if (!credits) return;
+  try {
+    await UserModel.updateOne({ _id: userId }, { $inc: { credits } });
+    await Transaction.create({
+      userId,
+      amount: credits,
+      type: TRANSACTION_TYPES.ARIA_CALL,
+      description: "Aria call did not start: credits returned",
+      status: "completed",
+    });
+  } catch (err) {
+    console.error("[AriaLive] credit return failed", err?.message);
+  }
 };
 
 const scheduleSettle = ({ userId, reservationId, reservedSec }) => {
@@ -235,24 +283,55 @@ exports.createAriaLiveSession = async (req, res) => {
       });
     }
 
-    // Purchased minutes only. There is no free taste on Aria calls — anyone who wants to talk
-    // to Aria buys minutes first — so a zero balance is simply the out-of-minutes boundary.
-    const avail = Math.max(0, Number(ac.secondsRemaining) || 0);
-    if (avail <= 0) {
+    // WHAT PAYS FOR THE CALL (voice plan stage 4, owner's decision 2026-12-19). Minutes
+    // they already bought go first; credits pay for the rest at 8 a minute, held in 30-second
+    // blocks and returned unused when the call settles. No free minutes, so nothing to spend
+    // is the out-of-minutes boundary.
+    const minutesAvail = Math.max(0, Number(ac.secondsRemaining) || 0);
+    const creditBlocks = Math.floor(
+      Math.max(0, subscription.availableCredits(user)) / ARIA_CALL_CREDITS_PER_BLOCK
+    );
+    const creditSecAvail = creditBlocks * ARIA_CALL_BILLING_BLOCK_SEC;
+    if (minutesAvail + creditSecAvail <= 0) {
       return res.status(402).json({
-        message: "You are out of Aria call minutes.",
+        message: "You need credits or call minutes to call Aria.",
         code: "NO_ARIA_MINUTES",
       });
     }
 
     const envCap = Number(process.env.ARIA_LIVE_MAX_SESSION_SEC) || ARIA_CALL_MAX_SESSION_SEC;
-    const reservedSec = Math.max(1, Math.min(ARIA_CALL_MAX_SESSION_SEC, envCap, avail));
+    let reservedSec = Math.max(
+      1,
+      Math.min(ARIA_CALL_MAX_SESSION_SEC, envCap, minutesAvail + creditSecAvail)
+    );
+    const minutesSec = Math.min(minutesAvail, reservedSec);
+    let creditsReserved =
+      Math.ceil((reservedSec - minutesSec) / ARIA_CALL_BILLING_BLOCK_SEC) *
+      ARIA_CALL_CREDITS_PER_BLOCK;
     const reservationId = crypto.randomUUID();
     const startedAt = new Date();
 
-    const reserveQuery = { _id: user._id, "ariaCall.secondsRemaining": { $gte: reservedSec } };
+    // Credits first, so a lost race on them shortens the call rather than failing it.
+    if (creditsReserved > 0) {
+      const charge = await subscription.spendCredits(user, creditsReserved, {
+        type: TRANSACTION_TYPES.ARIA_CALL,
+        description: "Aria call (held until the call ends)",
+      });
+      if (!charge.charged) {
+        creditsReserved = 0;
+        reservedSec = minutesSec;
+        if (reservedSec <= 0) {
+          return res.status(402).json({
+            message: "You need credits or call minutes to call Aria.",
+            code: "NO_ARIA_MINUTES",
+          });
+        }
+      }
+    }
+
+    const reserveQuery = { _id: user._id, "ariaCall.secondsRemaining": { $gte: minutesSec } };
     const reserveUpdate = {
-      $inc: { "ariaCall.secondsRemaining": -reservedSec },
+      $inc: { "ariaCall.secondsRemaining": -minutesSec },
       $set: {
         "ariaCall.activeReservation": {
           reservationId,
@@ -260,12 +339,15 @@ exports.createAriaLiveSession = async (req, res) => {
           startedAt,
           mode: "paid",
           sessionId: null,
+          minutesSec,
+          creditsReserved,
         },
       },
     };
 
     const reserved = await UserModel.updateOne(reserveQuery, reserveUpdate);
     if (reserved.modifiedCount === 0) {
+      if (creditsReserved > 0) await returnCredits(user._id, creditsReserved);
       return res
         .status(402)
         .json({ message: "Could not reserve Aria call minutes.", code: "NO_ARIA_MINUTES" });
@@ -416,10 +498,11 @@ exports.createAriaLiveSession = async (req, res) => {
       });
     } catch (err) {
       // Refund the whole reservation: the call never started, so none of it was used.
+      if (creditsReserved > 0) await returnCredits(user._id, creditsReserved);
       await UserModel.updateOne(
         { _id: user._id, "ariaCall.activeReservation.reservationId": reservationId },
         {
-          $inc: { "ariaCall.secondsRemaining": reservedSec },
+          $inc: { "ariaCall.secondsRemaining": minutesSec },
           $set: {
             "ariaCall.activeReservation": {
               reservationId: null,

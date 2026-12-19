@@ -11,6 +11,9 @@ const {
   getItem,
   FREE_TASTE_SEC,
   ARIA_CALL_MAX_SESSION_SEC,
+  ARIA_CALL_CREDITS_PER_MINUTE,
+  ARIA_CALL_CREDITS_PER_BLOCK,
+  ARIA_CALL_BILLING_BLOCK_SEC,
   MIN_REVIEW_SEC,
 } = require("../config/catalog");
 const { isFreeTemplate, isTemplatePromoActive } = require("../config/templates");
@@ -301,6 +304,13 @@ exports.unlockTemplate = async (req, res) => {
 // Flutterwave one-time payments (subscription tiers + minute top-ups)
 // ---------------------------------------------------------------------------
 
+// Seconds of Aria call someone can pay for right now: bought minutes plus whole 30-second
+// blocks of credits.
+const callSecondsFor = (user) =>
+  Math.max(0, user?.ariaCall?.secondsRemaining || 0) +
+  Math.floor(Math.max(0, subscription.availableCredits(user)) / ARIA_CALL_CREDITS_PER_BLOCK) *
+    ARIA_CALL_BILLING_BLOCK_SEC;
+
 // Shared helper: build the entitlement snapshot the client UI needs.
 const entitlementFor = (user) => {
   const tier = subscription.getEffectiveTier(user);
@@ -327,9 +337,14 @@ const entitlementFor = (user) => {
     secondsRemaining: li.secondsRemaining || 0,
     freeTasteRemainingSec: tier === "free" ? freeTasteRemaining : 0,
     // The Aria-call balance. Purchased minutes only — Aria calls have no free taste.
+    // Since voice plan stage 4 a call is paid by bought minutes first, then credits at
+    // ARIA_CALL_CREDITS_PER_MINUTE. secondsRemaining/minutesRemaining are what a call can use
+    // in all; boughtSecondsRemaining is the minutes part alone.
     ariaCall: {
-      minutesRemaining: Math.floor((ac.secondsRemaining || 0) / 60),
-      secondsRemaining: ac.secondsRemaining || 0,
+      minutesRemaining: Math.floor(callSecondsFor(user) / 60),
+      secondsRemaining: callSecondsFor(user),
+      boughtSecondsRemaining: ac.secondsRemaining || 0,
+      creditsPerMinute: ARIA_CALL_CREDITS_PER_MINUTE,
       maxSessionSec: ARIA_CALL_MAX_SESSION_SEC,
     },
     // Credit balances: the resettable per-tier allowance, the persistent wallet,
