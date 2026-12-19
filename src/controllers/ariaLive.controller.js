@@ -26,8 +26,25 @@ const Transaction = require("../models/Transaction");
 const DraftCV = require("../models/DraftCV");
 const { ARIA_CALL_MAX_SESSION_SEC } = require("../config/catalog");
 const ariaLive = require("../services/ariaLive.service");
+const ariaVoice = require("../services/ariaVoice.service");
+const SettingsService = require("../services/settings.service");
 const aiService = require("../services/ai.service");
-const { normalizeCallSettings } = require("../config/ariaCallSettings");
+const { normalizeCallSettings, PACE_SPEED } = require("../config/ariaCallSettings");
+
+// Which engine runs a NEW call: "realtime" (today's speech-to-speech in the browser) or
+// "pipeline" (ElevenLabs speech to text, a light text model, ElevenLabs voice, one turn at a
+// time on this server). Admin-switchable; a pipeline with no ElevenLabs key falls back to
+// realtime rather than failing the call.
+const resolveEngine = async () => {
+  let engine = "realtime";
+  try {
+    engine = String((await SettingsService.get("ariaLive.engine")) || "realtime");
+  } catch {
+    engine = "realtime";
+  }
+  if (engine === "pipeline" && ariaVoice.isConfigured()) return "pipeline";
+  return "realtime";
+};
 
 // Sections that can be built by voice. Education, skills and the summary are short factual
 // fields where typing is faster than talking — offering a call there would spend minutes to
@@ -149,6 +166,16 @@ const settleReservation = async ({ userId, reservationId, usedSec }) => {
     console.error("[AriaLive] usage transaction failed", err?.message);
   }
   return true;
+};
+
+const scheduleSettle = ({ userId, reservationId, reservedSec }) => {
+  const settleAt = (reservedSec + STALE_GRACE_SEC) * 1000;
+  setTimeout(() => {
+    ariaVoice.closeSession(reservationId);
+    settleReservation({ userId, reservationId, usedSec: reservedSec }).catch((err) =>
+      console.error("[AriaLive] timed settle failed", err?.message)
+    );
+  }, settleAt).unref?.();
 };
 
 // @desc    Mint a GPT-Live session for a build call and reserve its minutes
@@ -306,23 +333,40 @@ exports.createAriaLiveSession = async (req, res) => {
       console.error("[AriaLive] draft lookup failed", err?.message);
     }
 
+    const instructions = ariaLive.buildAriaLiveInstructions({
+      section,
+      entryTitle,
+      entryCompany,
+      entryType,
+      careerStage,
+      brief,
+      lang,
+      depth: settings.depth,
+      style: settings.style,
+      priorTurns,
+      noJd,
+      cvSummary,
+    });
+
+    // THE CHEAPER ENGINE. Nothing to mint: the call runs turn by turn through
+    // POST /aria-live/turn, against the instructions held here for the reservation's life.
+    if ((await resolveEngine()) === "pipeline") {
+      ariaVoice.openSession({
+        reservationId,
+        userId: user._id,
+        instructions,
+        lang,
+        speed: PACE_SPEED[settings.pace],
+        ttlSec: reservedSec + STALE_GRACE_SEC,
+      });
+      scheduleSettle({ userId: user._id, reservationId, reservedSec });
+      return res.json({ engine: "pipeline", reservationId, reservedSec, mode: "paid" });
+    }
+
     let session = null;
     try {
       session = await ariaLive.mintAriaLiveSession({
-        instructions: ariaLive.buildAriaLiveInstructions({
-          section,
-          entryTitle,
-          entryCompany,
-          entryType,
-          careerStage,
-          brief,
-          lang,
-          depth: settings.depth,
-          style: settings.style,
-          priorTurns,
-          noJd,
-          cvSummary,
-        }),
+        instructions,
         maxSessionSec: reservedSec,
         voice: settings.voice,
         pace: settings.pace,
@@ -361,14 +405,10 @@ exports.createAriaLiveSession = async (req, res) => {
     //
     // In-process, so a server restart loses it — which is exactly what the stale sweep above
     // is for. The two together cover both failure shapes.
-    const settleAt = (reservedSec + STALE_GRACE_SEC) * 1000;
-    setTimeout(() => {
-      settleReservation({ userId: user._id, reservationId, usedSec: reservedSec }).catch((err) =>
-        console.error("[AriaLive] timed settle failed", err?.message)
-      );
-    }, settleAt).unref?.();
+    scheduleSettle({ userId: user._id, reservationId, reservedSec });
 
     return res.json({
+      engine: "realtime",
       clientSecret: session.clientSecret,
       expiresAt: session.expiresAt,
       reservationId,
@@ -392,6 +432,7 @@ exports.endAriaLiveSession = async (req, res) => {
     if (!reservationId) {
       return res.status(400).json({ message: "reservationId is required." });
     }
+    ariaVoice.closeSession(reservationId);
     const settled = await settleReservation({
       userId: req.user._id,
       reservationId,
@@ -410,5 +451,97 @@ exports.endAriaLiveSession = async (req, res) => {
   }
 };
 
+// @desc    One turn of a call on the cheaper engine
+// @route   POST /api/aria-live/turn   (multipart: audio?, reservationId, greet?, notes?)
+// @access  Private
+//
+// Three shapes, one endpoint:
+//   greet  — the call has just connected: ARIA opens. No audio.
+//   audio  — the user's recorded clip: transcribed, then ARIA answers.
+//   notes only (no audio, no greet) — ARIA speaks because the app asked her to, e.g. reading
+//            the bullets aloud while the call is on hold.
+// Returns her words, whether she has finished the interview, and her voice as base64 mp3.
+// The user's words are returned too, for the transcript the bullets are written from; the
+// call screen does not show them.
+exports.ariaVoiceTurn = async (req, res) => {
+  try {
+    const { reservationId } = req.body || {};
+    const greet = String(req.body?.greet || "") === "true";
+    let notes = [];
+    try {
+      notes = req.body?.notes ? JSON.parse(req.body.notes) : [];
+    } catch {
+      notes = [];
+    }
+    notes = (Array.isArray(notes) ? notes : [notes]).map((n) => String(n || "")).slice(0, 4);
+
+    if (!reservationId) return res.status(400).json({ message: "reservationId is required." });
+    const active = req.user?.ariaCall?.activeReservation;
+    if (!active?.reservationId || active.reservationId !== reservationId) {
+      return res.status(410).json({ message: "This call has ended.", code: "CALL_ENDED" });
+    }
+    const session = ariaVoice.getSession(reservationId, req.user._id);
+    if (!session) {
+      return res.status(410).json({ message: "This call has ended.", code: "CALL_ENDED" });
+    }
+
+    let userText = "";
+    if (req.file?.buffer?.length) {
+      userText = await ariaVoice.transcribe({
+        buffer: req.file.buffer,
+        mimeType: req.file.mimetype,
+        lang: session.lang,
+      });
+      // Silence, a cough or a tap: nothing to answer, nothing charged beyond the clip.
+      if (!userText) return res.json({ userText: "", ariaText: "", finish: false, audio: null });
+      session.turns.push({ who: "user", text: userText });
+    } else if (!greet && !notes.length) {
+      return res.status(400).json({ message: "Nothing to answer." });
+    }
+
+    const readingAloud = !req.file && !greet;
+    const line = await ariaVoice.nextLine({
+      instructions: session.instructions,
+      turns: session.turns,
+      notes,
+      maxTokens: readingAloud ? 700 : 260,
+      meta: {
+        userId: String(req.user._id),
+        lang: session.lang,
+        operation: readingAloud ? "ariaVoiceRead" : "ariaVoiceTurn",
+      },
+    });
+    if (line.say) session.turns.push({ who: "aria", text: line.say });
+
+    let audio = null;
+    try {
+      const mp3 = await ariaVoice.synthesize({ text: line.say, speed: session.speed });
+      audio = mp3 ? mp3.toString("base64") : null;
+    } catch (err) {
+      // Her words still go back: the call screen shows them, and a voice that fails once
+      // should not end a paid call.
+      console.error("[AriaVoice] speech failed", err?.message);
+    }
+
+    return res.json({
+      userText,
+      ariaText: line.say,
+      finish: line.finish && !readingAloud,
+      audio,
+      audioType: "audio/mpeg",
+    });
+  } catch (error) {
+    if (error?.code === "CLIP_TOO_LARGE") {
+      return res.status(413).json({ message: "That answer was too long to send in one go." });
+    }
+    if (error?.code === "ARIA_VOICE_UNAVAILABLE") {
+      return res.status(503).json({ message: "ARIA's voice is not available right now." });
+    }
+    console.error("[AriaVoice] turn failed", error?.message);
+    return res.status(502).json({ message: "ARIA didn't catch that. Please try again." });
+  }
+};
+
 exports.settleReservation = settleReservation;
+exports.resolveEngine = resolveEngine;
 exports.VOICE_SECTIONS = VOICE_SECTIONS;
