@@ -399,7 +399,15 @@ describe("the job feed endpoints", () => {
       company: "Moniepoint",
       source: "Company site",
       saved: true,
-      fit: { level: "good", met: 1, total: 2 },
+      fit: {
+        level: "good",
+        met: 1,
+        total: 2,
+        checks: [
+          { name: "Degree", met: true },
+          { name: "Excel", met: false },
+        ],
+      },
     });
     spy.mockRestore();
   });

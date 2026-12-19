@@ -18,12 +18,18 @@ const PROVIDER_LABEL = {
   posted: "Posted on ApplyRight",
 };
 
+// The card's fit: the level, the count, and the first few requirements so the card can show
+// what is already on the CV and what is not, without opening the job.
+const CARD_CHECKS = 6;
 const fitSummary = (fit) =>
   fit
     ? {
         level: fit.level,
         met: (fit.requirements || []).filter((q) => q.met).length,
         total: (fit.requirements || []).length,
+        checks: (fit.requirements || [])
+          .slice(0, CARD_CHECKS)
+          .map((q) => ({ name: q.name, met: q.met === true })),
       }
     : null;
 
