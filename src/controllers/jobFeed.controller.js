@@ -20,7 +20,7 @@ const PROVIDER_LABEL = {
 
 // The card's fit: the level, the count, and the first few requirements so the card can show
 // what is already on the CV and what is not, without opening the job.
-const CARD_CHECKS = 4;
+const CARD_CHECKS = 6;
 const fitSummary = (fit) =>
   fit
     ? {
