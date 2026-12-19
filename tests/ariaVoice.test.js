@@ -217,13 +217,13 @@ describe("POST /api/aria-live/turn", () => {
 
 describe("reading the model's answer", () => {
   it("takes the JSON shape", () => {
-    expect(readLine({ say: " Hello  there ", finish: true })).toEqual({
+    expect(readLine({ say: " Hello  there ", finish: true })).toMatchObject({
       say: "Hello there",
       finish: true,
     });
   });
   it("treats prose as what she says, and never as finishing", () => {
-    expect(readLine("Tell me more.")).toEqual({ say: "Tell me more.", finish: false });
+    expect(readLine("Tell me more.")).toMatchObject({ say: "Tell me more.", finish: false });
   });
   it("only a literal true finishes", () => {
     expect(readLine({ say: "Bye", finish: "true" }).finish).toBe(false);

@@ -27,6 +27,7 @@ const DraftCV = require("../models/DraftCV");
 const { ARIA_CALL_MAX_SESSION_SEC } = require("../config/catalog");
 const ariaLive = require("../services/ariaLive.service");
 const ariaVoice = require("../services/ariaVoice.service");
+const buildCall = require("../services/ariaBuildCall.service");
 const SettingsService = require("../services/settings.service");
 const aiService = require("../services/ai.service");
 const { normalizeCallSettings, PACE_SPEED } = require("../config/ariaCallSettings");
@@ -50,6 +51,8 @@ const resolveEngine = async () => {
 // fields where typing is faster than talking — offering a call there would spend minutes to
 // make the user slower.
 const VOICE_SECTIONS = new Set(["experience", "project"]);
+// The whole-CV call from the section menu (ariaBuildCall.service). Three-part engine only.
+const BUILD_SECTION = "cv";
 
 // How long past its reserved length a reservation may linger before we treat it as dead.
 // Covers the gap between the browser deciding the call is over and it telling us.
@@ -188,10 +191,18 @@ exports.createAriaLiveSession = async (req, res) => {
     // applies to THIS call without waiting on the profile save. Normalised to the allow-list:
     // nothing unlisted reaches the prompt or OpenAI.
     const settings = normalizeCallSettings(callSettings);
-    if (!VOICE_SECTIONS.has(section)) {
+    const isBuild = section === BUILD_SECTION;
+    if (!VOICE_SECTIONS.has(section) && !isBuild) {
       return res
         .status(400)
         .json({ message: "Calls are only available for roles and projects.", code: "NO_VOICE" });
+    }
+    // Checked before anything is reserved: a build call needs the three-part engine.
+    if (isBuild && (await resolveEngine()) !== "pipeline") {
+      return res.status(409).json({
+        message: "Building the whole CV on a call isn't available right now.",
+        code: "BUILD_CALL_UNAVAILABLE",
+      });
     }
 
     const user = req.user;
@@ -258,6 +269,38 @@ exports.createAriaLiveSession = async (req, res) => {
       return res
         .status(402)
         .json({ message: "Could not reserve Aria call minutes.", code: "NO_ARIA_MINUTES" });
+    }
+
+    // THE WHOLE-CV CALL. Its instructions are built turn by turn from the live draft
+    // (ariaVoiceTurn), so nothing is read here beyond who they are.
+    if (isBuild) {
+      let careerStage = "";
+      try {
+        if (draftId) {
+          const draft = await DraftCV.findOne({ _id: draftId, userId: user._id })
+            .select("careerStage")
+            .lean();
+          careerStage = String(draft?.careerStage || "");
+        }
+      } catch (err) {
+        console.error("[AriaLive] build call draft lookup failed", err?.message);
+      }
+      ariaVoice.openSession({
+        reservationId,
+        userId: user._id,
+        instructions: "",
+        lang,
+        speed: PACE_SPEED[settings.pace],
+        ttlSec: reservedSec + STALE_GRACE_SEC,
+        build: {
+          draftId: draftId ? String(draftId) : "",
+          firstName: String(user.firstName || "").trim(),
+          careerStage,
+          settings,
+        },
+      });
+      scheduleSettle({ userId: user._id, reservationId, reservedSec });
+      return res.json({ engine: "pipeline", reservationId, reservedSec, mode: "paid" });
     }
 
     // Everything the call's prompt needs, read from what is ALREADY on the draft.
@@ -451,6 +494,88 @@ exports.endAriaLiveSession = async (req, res) => {
   }
 };
 
+// ── The whole-CV call, turn by turn ──
+//
+// Which instructions this turn runs on: the door (no entry open) or the entry the app says
+// is open. Both are rebuilt from the live draft every turn, so whatever was saved a moment
+// ago is what ARIA sees.
+const buildTurnPrompt = async ({ session, focus, userId }) => {
+  const b = session.build;
+  let draft = null;
+  if (b.draftId) {
+    try {
+      draft = await DraftCV.findOne({ _id: b.draftId, userId })
+        .select(
+          "experience projects education certifications skills professionalSummary careerStage targetJob"
+        )
+        .lean();
+    } catch (err) {
+      console.error("[AriaVoice] build draft read failed", err?.message);
+    }
+  }
+  const careerStage = String(draft?.careerStage || b.careerStage || "");
+  const list =
+    focus?.section === "project"
+      ? draft?.projects
+      : focus?.section === "experience"
+        ? draft?.experience
+        : null;
+  const entry = focus?.sortId ? (list || []).find((e) => e?._sortId === focus.sortId) : null;
+
+  if (entry) {
+    const entryTitle = String(entry.title || entry.name || "").slice(0, 80);
+    const brief = draft?.targetJob?.brief || null;
+    // The trade vocabulary, looked up once per entry and kept for the call.
+    b.noJd = b.noJd || {};
+    if (entryTitle && !brief?.mustHaves?.length && !(focus.sortId in b.noJd)) {
+      const inferred = await withDeadline(
+        aiService.inferRoleKeywords(entryTitle, {
+          userId: String(userId),
+          operation: "ariaLiveTradeVocabulary",
+        }),
+        TRADE_LOOKUP_MS
+      );
+      b.noJd[focus.sortId] = inferred?.keywords?.length
+        ? { roleFamily: entryTitle, keywords: inferred.keywords }
+        : null;
+    }
+    const instructions = ariaLive.buildAriaLiveInstructions({
+      section: focus.section,
+      entryTitle,
+      entryCompany: String(entry.company || "").slice(0, 80),
+      entryType: String(entry.entryType || ""),
+      careerStage,
+      brief,
+      lang: session.lang,
+      depth: b.settings?.depth,
+      style: b.settings?.style,
+      noJd: b.noJd[focus.sortId] || null,
+      cvSummary: aiService.cvDigest(draft, draft?.targetJob?.title || ""),
+    });
+    return {
+      instructions: `${instructions}${buildCall.ENTRY_IN_BUILD_BLOCK}`,
+      onEntry: true,
+    };
+  }
+
+  return {
+    instructions: buildCall.buildDoorInstructions({
+      firstName: b.firstName,
+      lang: session.lang,
+      style: b.settings?.style,
+      careerStage,
+      status: buildCall.sectionStatus(draft || {}),
+      greeted: session.greeted,
+    }),
+    onEntry: false,
+  };
+};
+
+const LOOKUP_MISS = {
+  en: "Sorry, I lost track of that. Could you remind me?",
+  fr: "Pardon, je n'ai plus ce détail en tête. Vous pouvez me le rappeler ?",
+};
+
 // @desc    One turn of a call on the cheaper engine
 // @route   POST /api/aria-live/turn   (multipart: audio?, reservationId, greet?, notes?)
 // @access  Private
@@ -474,6 +599,19 @@ exports.ariaVoiceTurn = async (req, res) => {
       notes = [];
     }
     notes = (Array.isArray(notes) ? notes : [notes]).map((n) => String(n || "")).slice(0, 4);
+    // The build call: which entry the app has open (none at the door), and whether the part
+    // just worked on was finished (saved bullets, a saved school), so the next part starts
+    // fresh.
+    let focus = null;
+    try {
+      const f = req.body?.focus ? JSON.parse(req.body.focus) : null;
+      if (f && (f.section === "experience" || f.section === "project") && f.sortId) {
+        focus = { section: f.section, sortId: String(f.sortId).slice(0, 80) };
+      }
+    } catch {
+      focus = null;
+    }
+    const reset = String(req.body?.reset || "") === "true";
 
     if (!reservationId) return res.status(400).json({ message: "reservationId is required." });
     const active = req.user?.ariaCall?.activeReservation;
@@ -484,6 +622,8 @@ exports.ariaVoiceTurn = async (req, res) => {
     if (!session) {
       return res.status(410).json({ message: "This call has ended.", code: "CALL_ENDED" });
     }
+
+    if (reset && session.build) session.segmentStart = session.turns.length;
 
     let userText = "";
     if (req.file?.buffer?.length) {
@@ -500,18 +640,61 @@ exports.ariaVoiceTurn = async (req, res) => {
     }
 
     const readingAloud = !req.file && !greet;
-    const line = await ariaVoice.nextLine({
-      instructions: session.instructions,
-      turns: session.turns,
-      notes,
-      maxTokens: readingAloud ? 700 : 260,
-      meta: {
-        userId: String(req.user._id),
-        lang: session.lang,
-        operation: readingAloud ? "ariaVoiceRead" : "ariaVoiceTurn",
-      },
-    });
-    if (line.say) session.turns.push({ who: "aria", text: line.say });
+    const meta = {
+      userId: String(req.user._id),
+      lang: session.lang,
+      operation: readingAloud ? "ariaVoiceRead" : "ariaVoiceTurn",
+    };
+
+    // A call about one entry: the same instructions every turn, and every turn sent.
+    let line;
+    let action = null;
+    let onEntry = false;
+    if (!session.build) {
+      line = await ariaVoice.nextLine({
+        instructions: session.instructions,
+        turns: session.turns,
+        notes,
+        maxTokens: readingAloud ? 700 : 260,
+        meta,
+      });
+      if (line.say) session.turns.push({ who: "aria", text: line.say });
+    } else {
+      const prompt = await buildTurnPrompt({ session, focus, userId: req.user._id });
+      onEntry = prompt.onEntry;
+      const window = session.turns.slice(session.segmentStart);
+      const ask = (extraNotes = []) =>
+        ariaVoice.nextLine({
+          instructions: prompt.instructions,
+          turns: window,
+          notes: [...notes, ...extraNotes],
+          maxTokens: readingAloud ? 700 : 320,
+          meta: { ...meta, operation: readingAloud ? "ariaVoiceRead" : "ariaBuildCallTurn" },
+          block: buildCall.PIPELINE_BUILD_BLOCK,
+        });
+      line = await ask();
+      // "Hold on, let me check": she asked to look back through the whole call.
+      if (line.lookup && !readingAloud) {
+        const found = buildCall.searchTranscript(session.turns, line.lookup);
+        line = await ask([
+          found.length
+            ? `You looked back through this call for "${line.lookup}". The matching lines:\n${found.join("\n")}\nAnswer now; do not look up again.`
+            : `You looked back through this call for "${line.lookup}" and nothing matched. Ask them, briefly. Do not look up again.`,
+        ]);
+        if (!line.say) line.say = LOOKUP_MISS[session.lang] || LOOKUP_MISS.en;
+      }
+      if (!readingAloud) action = buildCall.sanitizeAction(line.action);
+      if (line.say) session.turns.push({ who: "aria", text: line.say });
+      session.greeted = true;
+      // A job or project has just been opened: from here only its own part is sent, starting
+      // with her question about what they did there.
+      if (
+        action?.type === "start_entry" &&
+        (action.section === "experience" || action.section === "project")
+      ) {
+        session.segmentStart = Math.max(0, session.turns.length - (line.say ? 1 : 0));
+      }
+    }
 
     let audio = null;
     try {
@@ -526,7 +709,12 @@ exports.ariaVoiceTurn = async (req, res) => {
     return res.json({
       userText,
       ariaText: line.say,
-      finish: line.finish && !readingAloud,
+      finish: !!line.finish && !readingAloud,
+      // The build call only. `bullets` means the entry's interview is done and the call goes
+      // on hold; it only counts while an entry is open.
+      ...(session.build
+        ? { action, bullets: !!line.bullets && onEntry && !readingAloud && !line.finish }
+        : {}),
       audio,
       audioType: "audio/mpeg",
     });
@@ -540,6 +728,14 @@ exports.ariaVoiceTurn = async (req, res) => {
     console.error("[AriaVoice] turn failed", error?.message);
     return res.status(502).json({ message: "ARIA didn't catch that. Please try again." });
   }
+};
+
+// @desc    Which engine new calls use, and whether the whole-CV call is on
+// @route   GET /api/aria-live/engine
+// @access  Private
+exports.getAriaLiveEngine = async (req, res) => {
+  const engine = await resolveEngine();
+  return res.json({ engine, buildCall: engine === "pipeline" });
 };
 
 exports.settleReservation = settleReservation;

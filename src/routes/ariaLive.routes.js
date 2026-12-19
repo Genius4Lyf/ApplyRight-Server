@@ -16,6 +16,7 @@ const clipUpload = multer({
 // Deliberately NOT requireTier, matching the live-interview route: the gate is the minute
 // BALANCE, checked in the controller, so a free user can spend their first-role taste and a
 // paid user with no Aria minutes is stopped just the same. Tier is the wrong question here.
+router.get("/engine", protect, ariaLiveController.getAriaLiveEngine);
 router.post("/session", protect, ariaLiveController.createAriaLiveSession);
 
 // Settles a finished call straight away so the balance in the sidebar is right before the

@@ -147,13 +147,24 @@ const readLine = (raw) => {
         .trim()
         .slice(0, MAX_SAY_CHARS),
       finish: raw.finish === true,
+      // The build call's extra fields (ariaBuildCall.service). A per-entry call never asks
+      // for them, so they are simply absent there.
+      bullets: raw.bullets === true,
+      action: raw.action && typeof raw.action === "object" ? raw.action : null,
+      lookup: typeof raw.lookup === "string" ? raw.lookup.trim().slice(0, 200) : "",
     };
   }
   const text = String(raw || "").trim();
   try {
     return readLine(JSON.parse(text));
   } catch {
-    return { say: text.replace(/\s+/g, " ").slice(0, MAX_SAY_CHARS), finish: false };
+    return {
+      say: text.replace(/\s+/g, " ").slice(0, MAX_SAY_CHARS),
+      finish: false,
+      bullets: false,
+      action: null,
+      lookup: "",
+    };
   }
 };
 
@@ -169,7 +180,15 @@ const readLine = (raw) => {
  * @param {object} [opts.meta]
  * @returns {Promise<{say:string, finish:boolean}>}
  */
-const nextLine = async ({ instructions, turns = [], notes = [], maxTokens = 260, meta = {} }) => {
+const nextLine = async ({
+  instructions,
+  turns = [],
+  notes = [],
+  maxTokens = 260,
+  meta = {},
+  // How the answer is shaped. The build call passes its own (actions, bullets, lookup).
+  block = PIPELINE_BLOCK,
+}) => {
   const noteBlock = notes.filter(Boolean).length
     ? `\n\nNOTES FROM THE APP FOR THIS TURN (never read these aloud):\n${notes
         .filter(Boolean)
@@ -188,7 +207,7 @@ const nextLine = async ({ instructions, turns = [], notes = [], maxTokens = 260,
     });
   }
   const raw = await aiService.callModel(BRAIN_MODEL(), {
-    system: `${instructions}${PIPELINE_BLOCK}${noteBlock}`,
+    system: `${instructions}${block}${noteBlock}`,
     messages: window,
     json: true,
     temperature: 0.5,
@@ -202,13 +221,27 @@ const nextLine = async ({ instructions, turns = [], notes = [], maxTokens = 260,
 // ── The calls in progress ──
 const sessions = new Map();
 
-const openSession = ({ reservationId, userId, instructions, lang, speed, ttlSec }) => {
+const openSession = ({
+  reservationId,
+  userId,
+  instructions,
+  lang,
+  speed,
+  ttlSec,
+  build = null,
+}) => {
   sessions.set(reservationId, {
     userId: String(userId),
     instructions,
     lang,
     speed,
     turns: [],
+    // A build call (ariaBuildCall.service): { draftId, firstName, settings }. Null for a
+    // call about one entry.
+    build,
+    // Where the part of the call being worked on starts in `turns`. Only that part is sent.
+    segmentStart: 0,
+    greeted: false,
     expiresAt: Date.now() + Math.max(60, ttlSec || 0) * 1000,
   });
   const t = setTimeout(() => sessions.delete(reservationId), Math.max(60, ttlSec || 0) * 1000);
