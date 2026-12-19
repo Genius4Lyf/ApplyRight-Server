@@ -1,7 +1,12 @@
 const OpenAI = require("openai");
 const { GoogleGenerativeAI } = require("@google/generative-ai");
 const crypto = require("crypto");
-const { DEFAULT_MODELS, DEFAULT_MODEL, modelFrom } = require("../config/catalog");
+const {
+  DEFAULT_MODELS,
+  DEFAULT_MODEL,
+  modelFrom,
+  replacementForRetiredModel,
+} = require("../config/catalog");
 const { summarizeDelivery, formatDeliveryForPrompt } = require("./deliveryTelemetry.service");
 const {
   appendStarters,
@@ -32,17 +37,32 @@ let openai;
 let geminiModel;
 let activeProvider = "mock"; // 'openai', 'gemini', or 'mock'
 
-// Default model — gpt-4o-mini supports JSON mode and is significantly better at
-// instruction-following than gpt-3.5-turbo at a comparable price point.
-const MODEL = process.env.AI_MODEL || "gpt-4o-mini";
+// OpenAI retires gpt-4o, gpt-4o-mini, gpt-4.1 and gpt-4.1-mini on 2027-01-14. An env var
+// still naming one of them would fail every call after that date, so it is swapped for its
+// replacement here (once, loudly) rather than trusted.
+const currentOpenAIModel = (name, envVar) => {
+  const replacement = replacementForRetiredModel(name);
+  if (!replacement) return name;
+  console.warn(
+    `[ai] ${envVar}="${name}" is a retired OpenAI model — using "${replacement}" instead. Update or remove ${envVar}.`
+  );
+  return replacement;
+};
+// Default model — GPT-6 Luna, OpenAI's named replacement for the GPT-4.x family. Cheaper
+// than gpt-4o-mini was ($0.10/$0.50 against $0.15/$0.60 per 1M) and supports JSON mode.
+const MODEL = currentOpenAIModel(process.env.AI_MODEL || "gpt-6-luna", "AI_MODEL");
 // Stronger model reserved for the headline CV generation (the optimized CV itself),
 // where quality matters most. Everything else stays on the cheaper default MODEL.
-// OpenAI-only — applies when OpenAI is the active provider.
-const STRONG_MODEL = process.env.AI_MODEL_STRONG || "gpt-4o";
+// OpenAI-only — applies when OpenAI is the active provider. GPT-6.1 Terra replaced
+// gpt-4o here: OpenAI's model for natural writing, at $1/$5 against gpt-4o's $2.50/$10.
+const STRONG_MODEL = currentOpenAIModel(
+  process.env.AI_MODEL_STRONG || "gpt-6.1-terra",
+  "AI_MODEL_STRONG"
+);
 const GEMINI_MODEL = process.env.GEMINI_MODEL || "gemini-1.5-flash";
 
-// Resolve the OpenAI text model for a given user: the stronger model (gpt-4o) for
-// paid job seekers + CV agents, the standard model (gpt-4o-mini) for free users.
+// Resolve the OpenAI text model for a given user: the stronger model (gpt-6.1-terra) for
+// paid job seekers + CV agents, the standard model (gpt-6-luna) for free users.
 // Policy lives in subscription.service; names live here. Lazy-require avoids any
 // load-order coupling. Gemini (fallback provider) ignores this — it uses GEMINI_MODEL.
 const resolveTextModel = (user) =>
@@ -272,7 +292,25 @@ const persistLog = (entry) => {
 // Matched on the API model name rather than the catalog tier: the tier is a billing
 // decision, this is a fact about the endpoint, and an admin can point any tier at any
 // model without a deploy.
-const OPENAI_REASONING_MODEL = /^(?:gpt-5|o[1-9])/i;
+//
+// GPT-6 joined the pattern when it replaced gpt-4o: same family of endpoint, same shape.
+const OPENAI_REASONING_MODEL = /^(?:gpt-5|gpt-6|o[1-9])/i;
+
+// GPT-6 Luna and Terra default to MEDIUM reasoning effort. OpenAI's migration guide for
+// moving off gpt-4o / gpt-4o-mini says to start at "none": the old models did no
+// reasoning, so "none" keeps a turn's latency and token bill where they were, and every
+// prompt here was tuned against a non-reasoning model. (Not every GPT-6 model accepts
+// "none" — 6.1 Sol and Astra return 400 — so this is matched by name, not by family.)
+const OPENAI_NO_REASONING_MODEL = /^gpt-6(?:\.\d+)?-(?:luna|terra)\b/i;
+
+// The reasoning_effort a call should send, or nothing. Shared by openaiSampling and the
+// two legacy direct calls that set no token budget of their own.
+const openaiReasoningEffort = (apiModel, { disableThinking = false } = {}) => {
+  const m = String(apiModel || "");
+  if (OPENAI_NO_REASONING_MODEL.test(m)) return { reasoning_effort: "none" };
+  if (disableThinking && OPENAI_REASONING_MODEL.test(m)) return { reasoning_effort: "low" };
+  return {};
+};
 // ADDED TO the caller's budget, not a floor under it.
 //
 // This was `Math.max(maxTokens, 6000)` and that is the wrong shape. Reasoning tokens are
@@ -291,7 +329,7 @@ const openaiSampling = (apiModel, { temperature, maxTokens, disableThinking }) =
   }
   return {
     max_completion_tokens: (maxTokens || 2000) + REASONING_HEADROOM,
-    ...(disableThinking ? { reasoning_effort: "low" } : {}),
+    ...openaiReasoningEffort(apiModel, { disableThinking }),
     // `disableThinking` already means "this is a short structured-output task, do not
     // spend the budget working up to it". Anthropic gets thinking:{type:"disabled"};
     // OpenAI's equivalent is the lowest reasoning effort, and until now the flag was
@@ -524,7 +562,7 @@ const callText = async ({
 // ── Multi-provider model dispatcher (Aria chat / tailoring model selection) ──
 // callModel(modelId, opts) resolves modelId → provider + real apiModel (config/catalog),
 // gets/creates that provider's client, and runs ONE call. Providers: OpenAI (also serves
-// gpt-4o/-mini/gpt-5/-mini), Anthropic (claude-sonnet-5, with prompt caching), Gemini,
+// gpt-6-luna/gpt-6.1-terra/gpt-5/-mini), Anthropic (claude-sonnet-5, with prompt caching), Gemini,
 // and DeepSeek + Kimi/Moonshot (OpenAI-compatible — reuse the OpenAI SDK with a baseURL).
 // If the selected provider's key is missing it FALLS BACK to DEFAULT_MODEL's provider,
 // never to mock output (users are never charged for fabricated text).
@@ -629,7 +667,13 @@ const callModel = async (
   // directive and mark meta.__langApplied so it isn't added twice.
   if (!meta.__langApplied) system = (system || "") + langDirective(meta.lang);
 
-  const { provider, apiModel } = resolveModelCall(modelId);
+  const resolved = resolveModelCall(modelId);
+  const { provider } = resolved;
+  // Never send a retired OpenAI name to the API (see replacementForRetiredModel).
+  const apiModel =
+    provider === "openai"
+      ? replacementForRetiredModel(resolved.apiModel) || resolved.apiModel
+      : resolved.apiModel;
   const client = getProviderClient(provider);
   const start = Date.now();
   const baseLog = {
@@ -1757,6 +1801,7 @@ const generateCV = async (resumeText, jobDescription, model = MODEL) => {
         // Tier-based: paid seekers + agents get the stronger model, free get mini.
         model,
         messages: [{ role: "user", content: prompt }],
+        ...openaiReasoningEffort(model),
       });
       resultText = response.choices[0].message.content;
     } else if (activeProvider === "gemini") {
@@ -6132,6 +6177,7 @@ ${interviewCiteDetail}
         model,
         messages: [{ role: "user", content: prompt + langDirective(options.meta?.lang) }],
         response_format: { type: "json_object" },
+        ...openaiReasoningEffort(model),
       });
       resultText = response.choices[0].message.content;
     } else if (activeProvider === "gemini") {

@@ -116,7 +116,7 @@ describe("the budget half", () => {
   it("applies on the light model too — this was never Claude-only", async () => {
     // The reported dump happened on "Basic". OpenAI's json_object mode constrains the
     // GRAMMAR, not the LENGTH, so an over-long turn truncates there as well.
-    await turn({ meta: { modelId: "gpt-4o-mini" } });
+    await turn({ meta: { modelId: "gpt-6-luna" } });
     const { max_tokens: maxTokens } = mockOpenAICreate.mock.calls[0][0];
     expect(maxTokens).toBeGreaterThanOrEqual(3000);
   });
@@ -157,7 +157,7 @@ describe("a truncated answer is reported as truncated", () => {
       usage: {},
     });
 
-    await expect(turn({ meta: { modelId: "gpt-4o-mini" } })).rejects.toMatchObject({
+    await expect(turn({ meta: { modelId: "gpt-6-luna" } })).rejects.toMatchObject({
       truncated: true,
     });
   });

@@ -2115,7 +2115,7 @@ exports.assessInterview = async (req, res) => {
     }
 
     // Scorecard gate. A FREE-TASTE session is practice-only — no AI scorecard (the
-    // grading call is the costliest gpt-4o pass of the whole session) — and that
+    // grading call is the costliest text-model pass of the whole session) — and that
     // locked scorecard IS the upsell. A session funded by PURCHASED minutes
     // (subscription / top-up / ₦600 Practice Pass) always gets the scorecard, even
     // for a free-tier user. Key off the reservation mode captured above; when no

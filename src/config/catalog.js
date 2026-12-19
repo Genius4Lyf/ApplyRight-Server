@@ -326,7 +326,12 @@ const EST_COST_NGN_PER_MIN = {
 // Estimated text-AI token prices (USD per 1M tokens), OpenAI list prices. Used
 // by the admin "AI Spend" view to turn logged tokens (AICallLog) into an
 // ESTIMATED NGN cost — NOT an invoice. Keyed by canonical model name.
+//
+// The two gpt-4o rows stay after the GPT-6 move (OpenAI retires the gpt-4o family on
+// 2027-01-14) only so AI Spend can still price the calls logged before it.
 const EST_TEXT_COST_USD_PER_MTOK = {
+  "gpt-6-luna": { in: 0.1, out: 0.5 },
+  "gpt-6.1-terra": { in: 1.0, out: 5.0 },
   "gpt-4o-mini": { in: 0.15, out: 0.6 },
   "gpt-4o": { in: 2.5, out: 10.0 },
 };
@@ -345,7 +350,7 @@ const EST_TEXT_COST_USD_PER_MTOK = {
 // SystemSettings.models) — nothing else depends on the literal.
 const DEFAULT_MODELS = Object.freeze({
   // LIGHT — cheap; the default tier. "Unlimited text AI on paid plans" applies to THESE.
-  // Only gpt-4o-mini is EXPOSED (surfaced as "Standard"); the rest stay in the registry as
+  // Only gpt-6-luna is EXPOSED (surfaced as "Standard"); the rest stay in the registry as
   // admin/cost options (exposed:false) so an admin can swap the Standard model without code.
   "deepseek-v4-flash": {
     provider: "deepseek",
@@ -355,17 +360,21 @@ const DEFAULT_MODELS = Object.freeze({
     outUsdPer1M: 0.28,
     exposed: false,
   },
-  "gpt-4o-mini": {
+  // GPT-6 Luna replaced gpt-4o-mini as Standard when OpenAI retired the gpt-4o family
+  // (2027-01-14). OpenAI's migration guide names Luna as the GPT-4.x replacement, it is
+  // cheaper ($0.10/$0.50 against $0.15/$0.60), and it runs with reasoning effort "none"
+  // (see openaiSampling in ai.service) so a turn costs and feels like the old model's.
+  "gpt-6-luna": {
     provider: "openai",
-    apiModel: "gpt-4o-mini",
+    apiModel: "gpt-6-luna",
     tier: "light",
-    inUsdPer1M: 0.15,
-    outUsdPer1M: 0.6,
+    inUsdPer1M: 0.1,
+    outUsdPer1M: 0.5,
     exposed: true,
   },
   // ADVANCED — the middle rung, and the only model in it. EXPOSED (surfaced as
   // "Advanced"). Sits between the two for a reason that showed up in real transcripts:
-  // on gpt-4o-mini, a user who pushed back mid-interview ("are you sure you're asking me
+  // on gpt-4o-mini (the Standard model then), a user who pushed back mid-interview ("are you sure you're asking me
   // the right question?") got the same three suggestions back word for word. That is an
   // instruction-following ceiling, not a knowledge one, and it is exactly what the next
   // rung up fixes — without paying Sonnet's ~14x per turn.
@@ -392,7 +401,7 @@ const DEFAULT_MODELS = Object.freeze({
   },
   // FLAGSHIP — Sonnet-class ceiling; ALWAYS meters credits, even on paid plans (an
   // unlimited Sonnet would be a cost blow-out). EXPOSED (surfaced as "Pro"): claude-sonnet-5
-  // only. gpt-5, gpt-4o + gemini-3.5-flash stay in the registry as admin/cost options.
+  // only. gpt-5, gpt-6.1-terra + gemini-3.5-flash stay in the registry as admin/cost options.
   "gpt-5": {
     provider: "openai",
     apiModel: "gpt-5.6-luna", // GPT-5.6 Luna — id unverified against this OpenAI account
@@ -418,20 +427,47 @@ const DEFAULT_MODELS = Object.freeze({
     outUsdPer1M: 10.0,
     exposed: true,
   },
-  "gpt-4o": {
+  // Took gpt-4o's place (retired 2027-01-14) as the OpenAI admin/cost option on this rung,
+  // and is the stronger text model for paid seekers + agents (ai.service STRONG_MODEL).
+  "gpt-6.1-terra": {
     provider: "openai",
-    apiModel: "gpt-4o",
+    apiModel: "gpt-6.1-terra",
     tier: "flagship",
-    inUsdPer1M: 2.5,
-    outUsdPer1M: 10.0,
+    inUsdPer1M: 1.0,
+    outUsdPer1M: 5.0,
     exposed: false,
   },
 });
 
+// ── RETIRED MODEL IDS ──
+// OpenAI retires gpt-4o, gpt-4o-mini, gpt-4.1 and gpt-4.1-mini on 2027-01-14. Their ids
+// are still out there after the registry moved on: User.aiModelId, DraftCV.studioModelId,
+// SystemSettings.models override keys, and a browser that cached its last pick. Each maps
+// to the row that replaced it, so a stored pick keeps working (and keeps its tier) instead
+// of being treated as an unknown model.
+const LEGACY_MODEL_ALIASES = Object.freeze({
+  "gpt-4o-mini": "gpt-6-luna",
+  "gpt-4o": "gpt-6.1-terra",
+});
+const canonicalModelId = (id) =>
+  (typeof id === "string" && LEGACY_MODEL_ALIASES[id]) || id;
+
+// The same retirement, one level down: a raw OpenAI API model name. This is the last line
+// of defence in front of the API — it catches an AI_MODEL / AI_MODEL_STRONG env var, or an
+// admin row, still pointing at a retired name, which after 2027-01-14 would fail every
+// call it touches. Dated snapshots (gpt-4o-2024-08-06) count too. Minis go to Luna, the
+// full-size models to Terra.
+const RETIRED_OPENAI_MODEL = /^gpt-4(?:o|\.1)(?:-|$)/i;
+const replacementForRetiredModel = (apiModel) => {
+  const m = String(apiModel || "");
+  if (!RETIRED_OPENAI_MODEL.test(m)) return null;
+  return /mini/i.test(m) ? "gpt-6-luna" : "gpt-6.1-terra";
+};
+
 // The out-of-the-box model. LIGHT, and its provider is OpenAI — the key that is already
 // required for all text AI — so the default works with zero new keys, and the missing-key
 // fallback (→ DEFAULT_MODEL's provider) is always satisfiable.
-const DEFAULT_MODEL = "gpt-4o-mini";
+const DEFAULT_MODEL = "gpt-6-luna";
 
 // Valid tiers, in ascending cost. Exported so the cost resolver + gating share one list.
 //
@@ -452,12 +488,14 @@ const alwaysMeters = (tier) => tier === "advanced" || tier === "flagship";
 // Resolve a model row from a (possibly admin-overridden) models map, defaulting to the
 // DEFAULT_MODEL row for an unknown id so callers always get a usable provider/apiModel.
 const modelFrom = (models, id) =>
-  (models && models[id]) || (models && models[DEFAULT_MODEL]) || DEFAULT_MODELS[DEFAULT_MODEL];
+  (models && models[canonicalModelId(id)]) ||
+  (models && models[DEFAULT_MODEL]) ||
+  DEFAULT_MODELS[DEFAULT_MODEL];
 
 // The tier of a model id (light|advanced|flagship), defaulting to 'light' for an unknown
 // id — the cheaper, safer assumption for cost/gating.
 const tierOfModel = (models, id) => {
-  const row = models && models[id];
+  const row = models && models[canonicalModelId(id)];
   return row && MODEL_TIERS.includes(row.tier) ? row.tier : "light";
 };
 
@@ -465,11 +503,13 @@ const tierOfModel = (models, id) => {
 // the per-minute live calibration above (~₦45/min mini at $0.29/10min ≈ 1550).
 const NGN_PER_USD = 1550;
 
-// Pick the token price row for a logged model name. "mini" models → mini
-// pricing; any other gpt-4o* → full pricing; unknown → mini (cheapest, so an
-// unlabelled call is never over-estimated).
+// Pick the token price row for a logged model name. GPT-6 Luna / Terra by name; then, as
+// before the GPT-6 move, "mini" models → mini pricing, any other gpt-4o* → full pricing,
+// unknown → mini (cheap, so an unlabelled call is never over-estimated).
 const priceForModel = (model) => {
   const m = String(model || "").toLowerCase();
+  if (m.includes("luna")) return EST_TEXT_COST_USD_PER_MTOK["gpt-6-luna"];
+  if (m.includes("terra")) return EST_TEXT_COST_USD_PER_MTOK["gpt-6.1-terra"];
   if (m.includes("mini")) return EST_TEXT_COST_USD_PER_MTOK["gpt-4o-mini"];
   if (m.includes("gpt-4o")) return EST_TEXT_COST_USD_PER_MTOK["gpt-4o"];
   return EST_TEXT_COST_USD_PER_MTOK["gpt-4o-mini"];
@@ -491,6 +531,9 @@ module.exports = {
   // Model registry (Aria chat/tailoring model selection)
   DEFAULT_MODELS,
   DEFAULT_MODEL,
+  LEGACY_MODEL_ALIASES,
+  canonicalModelId,
+  replacementForRetiredModel,
   MODEL_TIERS,
   alwaysMeters,
   modelFrom,

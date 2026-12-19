@@ -21,7 +21,7 @@ The backend REST API powering **ApplyRight**, an AI-driven job application assis
 ## Features
 
 - **Authentication & Authorization** — Register, login, password reset, JWT-based route protection, admin roles.
-- **AI-Powered Content Generation** — Generate and refine CV bullet points, cover letters, and professional summaries. **OpenAI is the active provider** (`gpt-4o-mini` by default; Pro job-seekers and CV agents get the stronger `gpt-4o`); Gemini is a fallback. The provider is chosen by which API key is present — `AI_PROVIDER` is documentation-only and not used for selection.
+- **AI-Powered Content Generation** — Generate and refine CV bullet points, cover letters, and professional summaries. **OpenAI is the active provider** (`gpt-6-luna` by default; Pro job-seekers and CV agents get the stronger `gpt-6.1-terra`. The gpt-4o family retires on 2027-01-14 and is never sent to the API, even if an env var still names it); Gemini is a fallback. The provider is chosen by which API key is present — `AI_PROVIDER` is documentation-only and not used for selection.
 - **Resume Parsing** — Upload and parse PDF/DOCX resumes via `pdf-parse` and `mammoth`.
 - **ATS Scoring & Analysis** — Score resumes against job descriptions with keyword-match analysis and actionable improvement suggestions.
 - **PDF Export** — Server-side PDF rendering with Puppeteer for pixel-perfect CV downloads.
@@ -98,8 +98,8 @@ AI_PROVIDER=openai
 
 # Optional model overrides (OpenAI): default text + the stronger model for
 # Pro/agent CV generation.
-# AI_MODEL=gpt-4o-mini
-# AI_MODEL_STRONG=gpt-4o
+# AI_MODEL=gpt-6-luna
+# AI_MODEL_STRONG=gpt-6.1-terra
 
 ADMIN_SECRET_KEY=your_admin_secret
 

@@ -99,8 +99,8 @@ const modelForUser = (user) =>
  * Text-AI (CV/content) model policy. CV agents are always paid (there are no free
  * CV agents — see cv.controller's NEED_AGENT_SUB gate) → always the stronger model.
  * Job seekers get the stronger model on ANY active paid tier (Plus or Pro); free
- * seekers get the standard model. ai.service maps this boolean to gpt-4o vs
- * gpt-4o-mini (respecting AI_MODEL / AI_MODEL_STRONG overrides).
+ * seekers get the standard model. ai.service maps this boolean to gpt-6.1-terra vs
+ * gpt-6-luna (respecting AI_MODEL / AI_MODEL_STRONG overrides).
  */
 const usesStrongTextModel = (user) => user?.role === "agent" || isPaidActive(user);
 

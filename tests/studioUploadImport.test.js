@@ -100,7 +100,7 @@ describe("POST /api/studio/upload-import", () => {
 
     class AIUnavailableError extends Error {}
     aiService.AIUnavailableError = AIUnavailableError;
-    aiService.resolveTextModel.mockReturnValue("gpt-4o-mini");
+    aiService.resolveTextModel.mockReturnValue("gpt-6-luna");
     aiService.extractResumeProfile.mockResolvedValue(EXTRACTED);
     aiService.generateStructuredSkills.mockResolvedValue([
       { name: "Pressure control", category: "Technical" },

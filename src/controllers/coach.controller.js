@@ -2291,18 +2291,18 @@ const setModel = async (req, res) => {
       if (draft.userId.toString() !== req.user.id) {
         return res.status(403).json({ message: "Not authorized to edit this CV" });
       }
-      draft.studioModelId = model;
+      draft.studioModelId = gate.modelId;
       await draft.save();
     }
     // Optional user default (persists across sessions).
     if (setDefault === true) {
       const user = await User.findById(req.user.id).select("aiModelId");
       if (user) {
-        user.aiModelId = model;
+        user.aiModelId = gate.modelId;
         await user.save();
       }
     }
-    return res.json({ model, tier: gate.tier });
+    return res.json({ model: gate.modelId, tier: gate.tier });
   } catch (error) {
     console.error("Coach Set Model Error:", error);
     return res.status(500).json({ message: "Couldn't save your model choice." });

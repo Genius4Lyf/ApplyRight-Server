@@ -20,7 +20,7 @@ describe("model registry (config/catalog)", () => {
     expect(row.provider).toBe("anthropic");
     expect(row.apiModel).toBe("claude-sonnet-5");
     expect(catalog.tierOfModel(catalog.DEFAULT_MODELS, "claude-sonnet-5")).toBe("flagship");
-    expect(catalog.tierOfModel(catalog.DEFAULT_MODELS, "gpt-4o-mini")).toBe("light");
+    expect(catalog.tierOfModel(catalog.DEFAULT_MODELS, "gpt-6-luna")).toBe("light");
     expect(catalog.tierOfModel(catalog.DEFAULT_MODELS, "deepseek-v4-flash")).toBe("light");
   });
 
@@ -56,7 +56,7 @@ describe("model registry (config/catalog)", () => {
       catalog.DEFAULT_MODELS[catalog.DEFAULT_MODEL].apiModel
     );
     expect(catalog.tierOfModel(catalog.DEFAULT_MODELS, "nope")).toBe("light");
-    expect(catalog.DEFAULT_MODEL).toBe("gpt-4o-mini"); // light default (OpenAI — always-satisfiable key)
+    expect(catalog.DEFAULT_MODEL).toBe("gpt-6-luna"); // light default (OpenAI — always-satisfiable key)
   });
 });
 
@@ -107,23 +107,81 @@ describe("per-(action, tier) credit cost resolver", () => {
   it("getModels returns the exposed defaults", async () => {
     const models = await settings.getModels();
     expect(models["gpt-5"].tier).toBe("flagship");
-    expect(models["gpt-4o-mini"].exposed).toBe(true);
+    expect(models["gpt-6-luna"].exposed).toBe(true);
     expect(models["claude-sonnet-5"].provider).toBe("anthropic");
   });
 });
 
 describe("ai.resolveModelCall — missing-key fallback (never mock)", () => {
   it("uses the selected model when its provider key is present", () => {
-    const r = ai.resolveModelCall("gpt-4o"); // openai key IS set
+    const r = ai.resolveModelCall("gpt-6.1-terra"); // openai key IS set
     expect(r.provider).toBe("openai");
-    expect(r.apiModel).toBe("gpt-4o");
+    expect(r.apiModel).toBe("gpt-6.1-terra");
     expect(r.fellBack).toBeUndefined();
   });
 
   it("falls back to DEFAULT_MODEL when the selected provider key is missing", () => {
     const r = ai.resolveModelCall("claude-sonnet-5"); // no ANTHROPIC key
     expect(r.provider).toBe("openai");
-    expect(r.apiModel).toBe("gpt-4o-mini"); // DEFAULT_MODEL's apiModel
+    expect(r.apiModel).toBe("gpt-6-luna"); // DEFAULT_MODEL's apiModel
     expect(r.fellBack).toBe(true);
+  });
+});
+
+// OPENAI RETIRES gpt-4o, gpt-4o-mini, gpt-4.1 AND gpt-4.1-mini ON 2027-01-14.
+//
+// The registry moved to GPT-6 Luna (Standard) and GPT-6.1 Terra, but the old ids are
+// still stored: User.aiModelId, DraftCV.studioModelId, SystemSettings.models override
+// keys, env vars. None of them may reach the API after the cut-off.
+describe("retired gpt-4o family", () => {
+  it("no registry row calls a retired model", () => {
+    Object.values(catalog.DEFAULT_MODELS).forEach((row) => {
+      expect(catalog.replacementForRetiredModel(row.apiModel)).toBeNull();
+    });
+    expect(catalog.DEFAULT_MODELS["gpt-4o-mini"]).toBeUndefined();
+    expect(catalog.DEFAULT_MODELS["gpt-4o"]).toBeUndefined();
+  });
+
+  it("maps a stored retired id to the row that replaced it, keeping its tier", () => {
+    expect(catalog.canonicalModelId("gpt-4o-mini")).toBe("gpt-6-luna");
+    expect(catalog.canonicalModelId("gpt-4o")).toBe("gpt-6.1-terra");
+    expect(catalog.canonicalModelId("gpt-5-mini")).toBe("gpt-5-mini");
+    expect(catalog.modelFrom(catalog.DEFAULT_MODELS, "gpt-4o-mini").apiModel).toBe("gpt-6-luna");
+    expect(catalog.tierOfModel(catalog.DEFAULT_MODELS, "gpt-4o")).toBe("flagship");
+  });
+
+  it("replaces any retired API name, dated snapshots included, and nothing else", () => {
+    expect(catalog.replacementForRetiredModel("gpt-4o-mini")).toBe("gpt-6-luna");
+    expect(catalog.replacementForRetiredModel("gpt-4.1-mini")).toBe("gpt-6-luna");
+    expect(catalog.replacementForRetiredModel("gpt-4o")).toBe("gpt-6.1-terra");
+    expect(catalog.replacementForRetiredModel("gpt-4.1")).toBe("gpt-6.1-terra");
+    expect(catalog.replacementForRetiredModel("gpt-4o-2024-08-06")).toBe("gpt-6.1-terra");
+    expect(catalog.replacementForRetiredModel("gpt-4o-mini-2024-07-18")).toBe("gpt-6-luna");
+    ["gpt-6-luna", "gpt-5-mini", "gpt-realtime-2.1-mini", "claude-sonnet-5", ""].forEach((m) =>
+      expect(catalog.replacementForRetiredModel(m)).toBeNull()
+    );
+  });
+
+  it("prices Luna and Terra at their own rates in the AI Spend estimate", () => {
+    expect(catalog.priceForModel("gpt-6-luna")).toEqual({ in: 0.1, out: 0.5 });
+    expect(catalog.priceForModel("gpt-6.1-terra")).toEqual({ in: 1.0, out: 5.0 });
+    // Calls logged before the move still price as what they were.
+    expect(catalog.priceForModel("gpt-4o-mini")).toEqual({ in: 0.15, out: 0.6 });
+    expect(catalog.priceForModel("gpt-4o")).toEqual({ in: 2.5, out: 10.0 });
+  });
+
+  it("getModels drops an admin override saved for a retired id instead of serving a half-row", async () => {
+    settings.invalidateCreditCostsCache();
+    SystemSettings.getInstance = jest.fn().mockResolvedValue({
+      creditCosts: {},
+      flagshipCreditCosts: {},
+      models: { "gpt-4o-mini": { exposed: true }, "gpt-5": { exposed: true } },
+    });
+    const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+    const models = await settings.getModels();
+    expect(models["gpt-4o-mini"]).toBeUndefined();
+    expect(models["gpt-6-luna"].exposed).toBe(true);
+    expect(models["gpt-5"].exposed).toBe(true); // other overrides still apply
+    warn.mockRestore();
   });
 });

@@ -84,14 +84,6 @@ describe("what goes on the wire for a reasoning model", () => {
 });
 
 describe("every other model is untouched", () => {
-  it("still sends max_tokens and temperature on gpt-4o-mini", async () => {
-    await generateOn("gpt-4o-mini");
-
-    expect(body()).toHaveProperty("max_tokens");
-    expect(body()).not.toHaveProperty("max_completion_tokens");
-    expect(typeof body().temperature).toBe("number");
-  });
-
   // DeepSeek and Moonshot are OpenAI-COMPATIBLE, not OpenAI. They share the branch and
   // must keep the ordinary shape — switching them would break two providers to fix one.
   it("leaves an OpenAI-compatible provider on the ordinary shape", async () => {
@@ -146,13 +138,15 @@ describe("disableThinking reaches the reasoning models too", () => {
   // of this file did exactly that, asserted the wrong thing about coachChatTurn, and
   // failed.) The gating that DOES have both branches is the model, covered below.
 
-  it("never sends it to a model that would reject it", async () => {
+  // GPT-6 Luna is a reasoning model too, but the Standard one: it runs at "none", which is
+  // lower than "low", so disableThinking must not RAISE it.
+  it("never raises the Standard model above no reasoning", async () => {
     mockOpenAICreate.mockResolvedValue(
       respond({ bullets: [{ text: "A bullet", evidenceIds: [] }] })
     );
-    await generateOn("gpt-4o-mini");
+    await generateOn("gpt-6-luna");
 
-    expect(body()).not.toHaveProperty("reasoning_effort");
+    expect(body().reasoning_effort).toBe("none");
   });
 
   // The budget floor and the effort cap are two halves of one fix: the cap stops reasoning
@@ -212,9 +206,45 @@ describe("skills generation on a reasoning model", () => {
     expect(body().max_completion_tokens).toBe(8192 + 4000);
   });
 
-  it("still uses the ordinary shape on the standard model", async () => {
-    await generateSkills("gpt-4o-mini", true);
-    expect(body()).toHaveProperty("max_tokens");
-    expect(body()).not.toHaveProperty("reasoning_effort");
+  it("runs the standard model with no reasoning and the reasoning-model shape", async () => {
+    await generateSkills("gpt-6-luna", true);
+    expect(body()).toHaveProperty("max_completion_tokens");
+    expect(body()).not.toHaveProperty("max_tokens");
+    expect(body().reasoning_effort).toBe("none");
+  });
+});
+
+// OPENAI RETIRES THE GPT-4o FAMILY ON 2027-01-14.
+//
+// GPT-6 Luna replaced gpt-4o-mini as Standard and GPT-6.1 Terra replaced gpt-4o. Luna and
+// Terra are reasoning models that default to MEDIUM effort; the migration guide says to
+// start at "none", which is what keeps a turn priced and paced like the old models.
+describe("the GPT-6 models that replaced gpt-4o / gpt-4o-mini", () => {
+  it("sends Luna the reasoning-model shape at effort none", async () => {
+    await generateOn("gpt-6-luna");
+
+    expect(body().model).toBe("gpt-6-luna");
+    expect(body()).toHaveProperty("max_completion_tokens");
+    expect(body()).not.toHaveProperty("max_tokens");
+    expect(body()).not.toHaveProperty("temperature");
+    expect(body().reasoning_effort).toBe("none");
+    expect(body().response_format).toEqual({ type: "json_object" });
+  });
+
+  // A pick stored before the move (User.aiModelId, DraftCV.studioModelId, a cached
+  // browser pick) still says gpt-4o-mini. It must reach the API as Luna — a retired name
+  // fails every call after the cut-off.
+  it("never sends a retired name: a stored gpt-4o-mini pick runs on Luna", async () => {
+    await generateOn("gpt-4o-mini");
+
+    expect(body().model).toBe("gpt-6-luna");
+    expect(body().reasoning_effort).toBe("none");
+  });
+
+  it("maps the old gpt-4o registry id to Terra", async () => {
+    await generateOn("gpt-4o");
+
+    expect(body().model).toBe("gpt-6.1-terra");
+    expect(body().reasoning_effort).toBe("none");
   });
 });

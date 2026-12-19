@@ -12,7 +12,7 @@ const TIER_COSTS = Object.freeze({
   advanced: { deltas: DEFAULT_ADVANCED_CREDIT_COSTS, settingsKey: "advancedCreditCosts" },
   flagship: { deltas: DEFAULT_FLAGSHIP_CREDIT_COSTS, settingsKey: "flagshipCreditCosts" },
 });
-const { DEFAULT_MODELS } = require("../config/catalog");
+const { DEFAULT_MODELS, LEGACY_MODEL_ALIASES } = require("../config/catalog");
 
 // Merge a Mongoose Map (or a plain object, for test mocks) onto a base object. Spreading a
 // Mongoose Map directly DROPS every entry, so convert first. Shared by every resolver here.
@@ -38,6 +38,8 @@ let creditCostsCachedAt = 0;
 let tierCostsCache = {};
 let modelsCache = null;
 let modelsCachedAt = 0;
+// Retired-model override ids already warned about (once per process, not per cache refresh).
+const warnedRetiredOverrides = new Set();
 
 const invalidateCreditCostsCache = () => {
   creditCostsCache = null;
@@ -157,6 +159,19 @@ const SettingsService = {
     // Start from the defaults, then per-model shallow-merge each override row.
     for (const [id, row] of Object.entries(DEFAULT_MODELS)) resolved[id] = { ...row };
     for (const [id, patch] of Object.entries(overrides || {})) {
+      // An override saved for a retired model id (gpt-4o-mini, gpt-4o — OpenAI retires them
+      // 2027-01-14) has no default row to merge onto any more, so it would come back as a
+      // half-row with no provider. It is not moved onto the replacement either: a patch
+      // written for the old model (say exposed:false) was a decision about THAT model.
+      if (LEGACY_MODEL_ALIASES[id]) {
+        if (!warnedRetiredOverrides.has(id)) {
+          warnedRetiredOverrides.add(id);
+          console.warn(
+            `[settings] ignoring SystemSettings.models override for retired model "${id}" (replaced by "${LEGACY_MODEL_ALIASES[id]}"). Remove it in the admin panel.`
+          );
+        }
+        continue;
+      }
       resolved[id] = { ...(resolved[id] || {}), ...(patch || {}) };
     }
     modelsCache = resolved;

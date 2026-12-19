@@ -48,7 +48,7 @@ const generate = (options = {}) =>
   ai.generateBulletsFromDescription("Ran the ward handover every shift.", 2, {
     role: "Staff Nurse",
     returnDetails: true,
-    meta: { modelId: "gpt-4o-mini" },
+    meta: { modelId: "gpt-6-luna" },
     ...options,
   });
 
@@ -146,7 +146,7 @@ describe("rewriteRoleBullets — stops claiming a target job it does not have", 
       bullets: ["Helped with handover"],
       role: "Staff Nurse",
       noJd: NO_JD,
-      meta: { modelId: "gpt-4o-mini" },
+      meta: { modelId: "gpt-6-luna" },
     });
 
     expect(promptOf("system")).toMatch(/no target job to aim at/i);
@@ -164,7 +164,7 @@ describe("rewriteRoleBullets — stops claiming a target job it does not have", 
       role: "Staff Nurse",
       brief: BRIEF,
       missingKeywords: ["triage"],
-      meta: { modelId: "gpt-4o-mini" },
+      meta: { modelId: "gpt-6-luna" },
     });
 
     expect(promptOf("system")).toMatch(/against a target job/i);
@@ -206,7 +206,7 @@ describe("coachChatTurn — the interviewer is told how to interview without a J
       stepLabel: "history",
       cvSummary: "1 role.",
       brief: null,
-      meta: { modelId: "gpt-4o-mini" },
+      meta: { modelId: "gpt-6-luna" },
       ...over,
     });
 

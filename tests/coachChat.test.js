@@ -435,9 +435,9 @@ describe("POST /api/coach/chat — smart per-message charging", () => {
         description: "",
       });
       await post({ draftId, currentStepId: "history", focus, messages: buildMsgs("I did X") });
-      // The turn RUNS on the selected model — default gpt-4o-mini here — via meta.modelId.
+      // The turn RUNS on the selected model — default gpt-6-luna here — via meta.modelId.
       expect(aiService.coachChatTurn).toHaveBeenCalledWith(
-        expect.objectContaining({ meta: expect.objectContaining({ modelId: "gpt-4o-mini" }) })
+        expect.objectContaining({ meta: expect.objectContaining({ modelId: "gpt-6-luna" }) })
       );
     });
 
@@ -453,7 +453,7 @@ describe("POST /api/coach/chat — smart per-message charging", () => {
         draftId,
         currentStepId: "history",
         focus,
-        // no model → default gpt-4o-mini (light)
+        // no model → default gpt-6-luna (light)
         messages: buildMsgs("I operated the tools"),
       });
 
@@ -464,7 +464,7 @@ describe("POST /api/coach/chat — smart per-message charging", () => {
       expect(mockUser.credits).toBe(5); // untouched
       expect(mockUser.ariaBuild).toEqual({ date: today, count: 1 });
       expect(aiService.coachChatTurn).toHaveBeenCalledWith(
-        expect.objectContaining({ meta: expect.objectContaining({ modelId: "gpt-4o-mini" }) })
+        expect.objectContaining({ meta: expect.objectContaining({ modelId: "gpt-6-luna" }) })
       );
     });
 

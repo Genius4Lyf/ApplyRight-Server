@@ -54,7 +54,7 @@ const generateApplication = async (req, res) => {
       job.description,
       {
         graduationYear: req.user.graduationYear, // Pass context
-        model: resolveTextModel(req.user), // tier-based: paid/agent → gpt-4o, free → gpt-4o-mini
+        model: resolveTextModel(req.user), // tier-based: paid/agent → gpt-6.1-terra, free → gpt-6-luna
       }
     );
 

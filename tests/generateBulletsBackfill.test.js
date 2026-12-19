@@ -36,7 +36,7 @@ const baseOptions = (over = {}) => ({
   role: "Backend Engineer",
   evidenceLedger: LEDGER,
   returnDetails: true,
-  meta: { modelId: "gpt-4o-mini" },
+  meta: { modelId: "gpt-6-luna" },
   ...over,
 });
 

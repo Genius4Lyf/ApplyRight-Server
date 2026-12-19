@@ -67,7 +67,7 @@ const turn = (over = {}) =>
     messages: ARIA_SPOKE_LAST,
     currentStepId: "skills",
     cvSummary: "1 role, 0 projects.",
-    meta: { modelId: "gpt-4o-mini" },
+    meta: { modelId: "gpt-6-luna" },
     ...over,
   });
 
