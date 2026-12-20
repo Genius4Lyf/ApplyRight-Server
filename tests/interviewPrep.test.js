@@ -57,7 +57,7 @@ describe("Interview Prep API", () => {
     jwt.verify.mockReturnValue({ id: mockUserId });
     const userQuery = {
       select: jest.fn().mockResolvedValue(mockUser),
-      then: jest.fn().mockImplementation(function(resolve) {
+      then: jest.fn().mockImplementation(function (resolve) {
         return resolve(mockUser);
       }),
     };
@@ -72,16 +72,16 @@ describe("Interview Prep API", () => {
 
     // Mock Application DB operations with chaining
     const appQuery = {
-      select: jest.fn().mockImplementation(function() {
+      select: jest.fn().mockImplementation(function () {
         return Promise.resolve(mockApplication);
       }),
-      populate: jest.fn().mockImplementation(function() {
+      populate: jest.fn().mockImplementation(function () {
         return this;
       }),
-      lean: jest.fn().mockImplementation(function() {
+      lean: jest.fn().mockImplementation(function () {
         return Promise.resolve(mockApplication);
       }),
-      then: jest.fn().mockImplementation(function(resolve) {
+      then: jest.fn().mockImplementation(function (resolve) {
         return resolve(mockApplication);
       }),
     };
@@ -168,7 +168,8 @@ describe("Interview Prep API", () => {
         .send({
           questionText: "Tell me about React hooks.",
           questionIndex: 0,
-          answerText: "I used React hooks like useState and useEffect to manage state in application...",
+          answerText:
+            "I used React hooks like useState and useEffect to manage state in application...",
         });
 
       expect(res.statusCode).toEqual(200);
@@ -378,7 +379,14 @@ describe("Interview Prep API", () => {
       it("should grade a story for a paid user (charging credits) and set confidence", async () => {
         mockPaidUser.subscription.creditsRemaining = 50;
         mockApplication.interviewPrep.stories = [
-          { id: "st1", title: "Led migration", situation: "s", task: "t", action: "a", result: "r" },
+          {
+            id: "st1",
+            title: "Led migration",
+            situation: "s",
+            task: "t",
+            action: "a",
+            result: "r",
+          },
         ];
         aiService.gradeInterviewAnswer.mockResolvedValue({
           score: 80,
@@ -434,7 +442,14 @@ describe("Interview Prep API", () => {
         });
         mockUser.credits = 10;
         mockApplication.interviewPrep.stories = [
-          { id: "st1", title: "Led migration", situation: "s", task: "t", action: "a", result: "r" },
+          {
+            id: "st1",
+            title: "Led migration",
+            situation: "s",
+            task: "t",
+            action: "a",
+            result: "r",
+          },
         ];
         aiService.gradeInterviewAnswer.mockResolvedValue({
           score: 50,
@@ -446,7 +461,11 @@ describe("Interview Prep API", () => {
         const res = await request(app)
           .post(`/api/interview-prep/${mockAppId}/grade-story`)
           .set("Authorization", "Bearer mock-token")
-          .send({ storyId: "st1", questionText: "Tell me about a time you led", answerText: "an answer" });
+          .send({
+            storyId: "st1",
+            questionText: "Tell me about a time you led",
+            answerText: "an answer",
+          });
 
         expect(res.statusCode).toEqual(200);
         expect(User.updateOne).toHaveBeenCalledWith(
@@ -472,7 +491,10 @@ describe("Interview Prep API", () => {
     ];
 
     it.each(removed)("%s %s answers 410 INTERVIEW_MODE_REMOVED", async (method, url) => {
-      const res = await request(app)[method](url).set("Authorization", "Bearer mock-token").send({});
+      const res = await request(app)
+        [method](url)
+        .set("Authorization", "Bearer mock-token")
+        .send({});
 
       expect(res.statusCode).toEqual(410);
       expect(res.body.code).toBe("INTERVIEW_MODE_REMOVED");

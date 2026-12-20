@@ -63,7 +63,11 @@ describe("Billing — Flutterwave payments", () => {
       expect(res.statusCode).toBe(200);
       expect(res.body.link).toBe("https://pay.flutterwave/abc");
       expect(Payment.create).toHaveBeenCalledWith(
-        expect.objectContaining({ amountNgn: CHECKOUT_NGN, planId: CHECKOUT_PLAN, status: "pending" })
+        expect.objectContaining({
+          amountNgn: CHECKOUT_NGN,
+          planId: CHECKOUT_PLAN,
+          status: "pending",
+        })
       );
     });
 
@@ -163,9 +167,7 @@ describe("Billing — Flutterwave payments", () => {
           expect.objectContaining({ currency: "USD" })
         );
         // The override is logged with the user and both countries.
-        expect(infoSpy).toHaveBeenCalledWith(
-          expect.stringContaining(String(mockUserId))
-        );
+        expect(infoSpy).toHaveBeenCalledWith(expect.stringContaining(String(mockUserId)));
         expect(infoSpy).toHaveBeenCalledWith(expect.stringContaining("US"));
         infoSpy.mockRestore();
       });

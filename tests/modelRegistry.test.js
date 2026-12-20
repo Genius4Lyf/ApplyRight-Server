@@ -16,10 +16,10 @@ const ai = require("../src/services/ai.service");
 
 describe("model registry (config/catalog)", () => {
   it("resolves provider + apiModel + tier for a model id", () => {
-    const row = catalog.modelFrom(catalog.DEFAULT_MODELS, "claude-sonnet-5");
+    const row = catalog.modelFrom(catalog.DEFAULT_MODELS, "claude-sonnet-5-5");
     expect(row.provider).toBe("anthropic");
-    expect(row.apiModel).toBe("claude-sonnet-5");
-    expect(catalog.tierOfModel(catalog.DEFAULT_MODELS, "claude-sonnet-5")).toBe("flagship");
+    expect(row.apiModel).toBe("claude-sonnet-5-5");
+    expect(catalog.tierOfModel(catalog.DEFAULT_MODELS, "claude-sonnet-5-5")).toBe("flagship");
     expect(catalog.tierOfModel(catalog.DEFAULT_MODELS, "gpt-6-luna")).toBe("light");
     expect(catalog.tierOfModel(catalog.DEFAULT_MODELS, "deepseek-v4-flash")).toBe("light");
   });
@@ -108,7 +108,7 @@ describe("per-(action, tier) credit cost resolver", () => {
     const models = await settings.getModels();
     expect(models["gpt-5"].tier).toBe("flagship");
     expect(models["gpt-6-luna"].exposed).toBe(true);
-    expect(models["claude-sonnet-5"].provider).toBe("anthropic");
+    expect(models["claude-sonnet-5-5"].provider).toBe("anthropic");
   });
 });
 
@@ -121,7 +121,7 @@ describe("ai.resolveModelCall — missing-key fallback (never mock)", () => {
   });
 
   it("falls back to DEFAULT_MODEL when the selected provider key is missing", () => {
-    const r = ai.resolveModelCall("claude-sonnet-5"); // no ANTHROPIC key
+    const r = ai.resolveModelCall("claude-sonnet-5-5"); // no ANTHROPIC key
     expect(r.provider).toBe("openai");
     expect(r.apiModel).toBe("gpt-6-luna"); // DEFAULT_MODEL's apiModel
     expect(r.fellBack).toBe(true);
@@ -157,7 +157,7 @@ describe("retired gpt-4o family", () => {
     expect(catalog.replacementForRetiredModel("gpt-4.1")).toBe("gpt-6.1-terra");
     expect(catalog.replacementForRetiredModel("gpt-4o-2024-08-06")).toBe("gpt-6.1-terra");
     expect(catalog.replacementForRetiredModel("gpt-4o-mini-2024-07-18")).toBe("gpt-6-luna");
-    ["gpt-6-luna", "gpt-5-mini", "gpt-realtime-2.1-mini", "claude-sonnet-5", ""].forEach((m) =>
+    ["gpt-6-luna", "gpt-5-mini", "gpt-realtime-2.1-mini", "claude-sonnet-5-5", ""].forEach((m) =>
       expect(catalog.replacementForRetiredModel(m)).toBeNull()
     );
   });

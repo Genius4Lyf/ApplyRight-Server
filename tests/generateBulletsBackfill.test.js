@@ -87,9 +87,7 @@ describe("generateBulletsFromDescription — citation backfill", () => {
 
   it("returns fewer than requested (never more than one retry) when the backfill also falls short", async () => {
     mockOpenAICreate
-      .mockResolvedValueOnce(
-        respond([{ text: "Cut checkout latency 30%", evidenceIds: ["ev_1"] }])
-      )
+      .mockResolvedValueOnce(respond([{ text: "Cut checkout latency 30%", evidenceIds: ["ev_1"] }]))
       .mockResolvedValueOnce(
         respond([
           { text: "Fixed a bug", evidenceIds: [] }, // still uncited
@@ -132,20 +130,21 @@ describe("generateBulletsFromDescription — citation backfill", () => {
   it("asks the model for all 8 when 8 are requested", async () => {
     mockOpenAICreate.mockResolvedValueOnce(
       respond(
-        Array.from({ length: 8 }, (_, i) => ({ text: `Bullet ${i + 1}`, evidenceIds: ['ev_1'] }))
+        Array.from({ length: 8 }, (_, i) => ({ text: `Bullet ${i + 1}`, evidenceIds: ["ev_1"] }))
       )
     );
 
     const details = await ai.generateBulletsFromDescription(
-      'Worked across the whole checkout stack.',
+      "Worked across the whole checkout stack.",
       8,
       baseOptions()
     );
 
     expect(details).toHaveLength(8);
-    const userMsg = mockOpenAICreate.mock.calls[0][0].messages.find((m) => m.role === 'user')
-      .content;
-    expect(userMsg).toContain('Write EXACTLY 8 distinct bullets');
+    const userMsg = mockOpenAICreate.mock.calls[0][0].messages.find(
+      (m) => m.role === "user"
+    ).content;
+    expect(userMsg).toContain("Write EXACTLY 8 distinct bullets");
   });
 
   it("does not exceed the requested count when the first call over-delivers", async () => {

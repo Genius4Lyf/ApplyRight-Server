@@ -188,11 +188,17 @@ describe("opener rotation", () => {
 describe("the variation block in the assembled instructions", () => {
   const ctx = { summary: "S", experience: [{ role: "Analyst", company: "Paystack" }] };
   const build = (variation) =>
-    ai.buildRealtimeInstructions(ctx, { jobTitle: "PM" }, [{ question: "Tell me about yourself" }], 10, {
-      candidateName: "Daniel",
-      timeOfDay: "morning",
-      variation,
-    });
+    ai.buildRealtimeInstructions(
+      ctx,
+      { jobTitle: "PM" },
+      [{ question: "Tell me about yourself" }],
+      10,
+      {
+        candidateName: "Daniel",
+        timeOfDay: "morning",
+        variation,
+      }
+    );
 
   it("is absent entirely on a first-ever session", () => {
     const first = v.planSession({ pool: ["dbt", "SQL", "Python"], history: [] });
@@ -310,11 +316,17 @@ describe("combined archetype + variation block size", () => {
   const arch = require("../src/services/interviewArchetypes.service");
   const ctx = { summary: "S", experience: [{ role: "Analyst", company: "Paystack" }] };
   const build = (opts) =>
-    ai.buildRealtimeInstructions(ctx, { jobTitle: "PM" }, [{ question: "Tell me about yourself" }], 10, {
-      candidateName: "Daniel",
-      timeOfDay: "morning",
-      ...opts,
-    });
+    ai.buildRealtimeInstructions(
+      ctx,
+      { jobTitle: "PM" },
+      [{ question: "Tell me about yourself" }],
+      10,
+      {
+        candidateName: "Daniel",
+        timeOfDay: "morning",
+        ...opts,
+      }
+    );
 
   it("stays bounded so it cannot out-shout grounding and realism", () => {
     const archetype = arch.getArchetype("behavioural", "grad");

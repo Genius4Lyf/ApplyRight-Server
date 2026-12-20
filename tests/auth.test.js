@@ -21,9 +21,7 @@ jest.mock("../src/services/settings.service", () => ({
     credits: { signupBonus: 10, referralBonus: 5 },
     announcement: null,
   }),
-  getCreditCosts: jest
-    .fn()
-    .mockResolvedValue(require("../src/config/creditCosts").getDefaults()),
+  getCreditCosts: jest.fn().mockResolvedValue(require("../src/config/creditCosts").getDefaults()),
   getCreditCostsForTier: jest
     .fn()
     .mockResolvedValue(require("../src/config/creditCosts").getDefaults()),
@@ -157,14 +155,11 @@ describe("Auth API (Mocked DB)", () => {
     });
 
     it("falls back to the X-App-Language header when no picker value is sent", async () => {
-      await request(app)
-        .post("/api/auth/register")
-        .set("X-App-Language", "fr-CI")
-        .send({
-          email: "ci@example.com",
-          password: "Password123",
-          phone: "+12025550155",
-        });
+      await request(app).post("/api/auth/register").set("X-App-Language", "fr-CI").send({
+        email: "ci@example.com",
+        password: "Password123",
+        phone: "+12025550155",
+      });
 
       expect(User.create).toHaveBeenCalledWith(expect.objectContaining({ interfaceLang: "fr" }));
     });

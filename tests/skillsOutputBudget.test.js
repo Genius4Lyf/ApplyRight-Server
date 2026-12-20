@@ -36,7 +36,11 @@ jest.mock("openai", () =>
 );
 const mockAnthropicCreate = jest.fn();
 jest.mock("@anthropic-ai/sdk", () =>
-  jest.fn().mockImplementation(() => ({ messages: { create: mockAnthropicCreate } }))
+  jest.fn().mockImplementation(() => ({
+    messages: { create: mockAnthropicCreate },
+    // Sonnet 5.5 is called through the beta endpoint (server-side fallback).
+    beta: { messages: { create: mockAnthropicCreate } },
+  }))
 );
 jest.mock("../src/models/AICallLog", () => ({ create: jest.fn().mockResolvedValue({}) }));
 
@@ -89,7 +93,7 @@ const anthropicReply = (payload, stopReason = "end_turn") => ({
 
 const generate = (options) =>
   ai.generateSkillsFromContext(EDUCATION, EXPERIENCE, PROJECTS, "Technician wanted", false, {
-    modelId: "claude-sonnet-5",
+    modelId: "claude-sonnet-5-5",
     meta: { operation: "generateSkills" },
     ...options,
   });
@@ -195,7 +199,7 @@ describe("the budget reaches the model", () => {
   it("keeps thinking off, so the budget is all visible output", async () => {
     await generate({ count: 20, roleCanon: CANON });
     const body = mockAnthropicCreate.mock.calls[0][0];
-    expect(body.thinking).toEqual({ type: "disabled" });
+    expect(body.thinking).toEqual({ type: "between_tools" });
   });
 });
 

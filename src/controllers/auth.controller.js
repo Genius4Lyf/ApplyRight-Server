@@ -735,7 +735,13 @@ const getConfig = async (req, res) => {
     const { DEFAULT_MODEL } = require("../config/catalog");
     const models = Object.entries(allModels)
       .filter(([, row]) => row && row.exposed === true)
-      .map(([id, row]) => ({ id, tier: row.tier, provider: row.provider }));
+      .map(([id, row]) => ({
+        id,
+        tier: row.tier,
+        provider: row.provider,
+        // Per-model prices over the tier table, so the bullets drawer quotes what is charged.
+        ...(row.creditCosts ? { creditCosts: row.creditCosts } : {}),
+      }));
 
     // Derived from THIS request's IP — never from stored user fields, so
     // pricing follows the person, not their signup/last-seen history.

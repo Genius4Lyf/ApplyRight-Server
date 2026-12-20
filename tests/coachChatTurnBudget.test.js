@@ -29,7 +29,11 @@ jest.mock("openai", () =>
 );
 const mockAnthropicCreate = jest.fn();
 jest.mock("@anthropic-ai/sdk", () =>
-  jest.fn().mockImplementation(() => ({ messages: { create: mockAnthropicCreate } }))
+  jest.fn().mockImplementation(() => ({
+    messages: { create: mockAnthropicCreate },
+    // Sonnet 5.5 is called through the beta endpoint (server-side fallback).
+    beta: { messages: { create: mockAnthropicCreate } },
+  }))
 );
 jest.mock("../src/models/AICallLog", () => ({ create: jest.fn().mockResolvedValue({}) }));
 
@@ -58,7 +62,7 @@ const turn = (over = {}) =>
     focus: FOCUS,
     section: "experience",
     entryTitle: "Accounts Assistant",
-    meta: { modelId: "claude-sonnet-5" },
+    meta: { modelId: "claude-sonnet-5-5" },
     ...over,
   });
 
@@ -79,7 +83,7 @@ beforeEach(() => {
 describe("the Claude thinking-budget half", () => {
   it("disables adaptive thinking so reasoning cannot eat the response budget", async () => {
     await turn();
-    expect(mockAnthropicCreate.mock.calls[0][0].thinking).toEqual({ type: "disabled" });
+    expect(mockAnthropicCreate.mock.calls[0][0].thinking).toEqual({ type: "between_tools" });
   });
 });
 

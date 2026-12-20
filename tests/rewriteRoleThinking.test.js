@@ -1,4 +1,4 @@
-// rewriteRoleBullets on claude-sonnet-5 — regression test for a live bug, and the third
+// rewriteRoleBullets on claude-sonnet-5-5 — regression test for a live bug, and the third
 // site of the same class as generateSummaryThinking.test.js: the call set neither
 // disableThinking nor maxTokens, so Sonnet 5's default adaptive thinking (which shares
 // max_tokens with the visible response) ran against callModel's `maxTokens || 1024`
@@ -10,7 +10,7 @@
 // budget has to scale with it.
 //
 // OpenAI stays present (it's what makes ai.service boot as a real, non-"mock" provider on
-// require) even though dispatch here — via meta.modelId: "claude-sonnet-5" — only ever
+// require) even though dispatch here — via meta.modelId: "claude-sonnet-5-5" — only ever
 // exercises the Anthropic client. Mirrors generateSummaryThinking.test.js's setup.
 process.env.OPENAI_API_KEY = "k-openai";
 process.env.ANTHROPIC_API_KEY = "k-anthropic";
@@ -24,7 +24,11 @@ jest.mock("openai", () =>
 );
 const mockAnthropicCreate = jest.fn();
 jest.mock("@anthropic-ai/sdk", () =>
-  jest.fn().mockImplementation(() => ({ messages: { create: mockAnthropicCreate } }))
+  jest.fn().mockImplementation(() => ({
+    messages: { create: mockAnthropicCreate },
+    // Sonnet 5.5 is called through the beta endpoint (server-side fallback).
+    beta: { messages: { create: mockAnthropicCreate } },
+  }))
 );
 jest.mock("../src/models/AICallLog", () => ({ create: jest.fn().mockResolvedValue({}) }));
 
@@ -45,7 +49,7 @@ const rewrite = (over = {}) =>
   ai.rewriteRoleBullets({
     bullets: BULLETS,
     role: "Finance Analyst",
-    meta: { modelId: "claude-sonnet-5" },
+    meta: { modelId: "claude-sonnet-5-5" },
     ...over,
   });
 
@@ -68,8 +72,8 @@ describe("rewriteRoleBullets — the Claude thinking-budget fix", () => {
     await rewrite();
 
     const arg = mockAnthropicCreate.mock.calls[0][0];
-    expect(arg.model).toBe("claude-sonnet-5");
-    expect(arg.thinking).toEqual({ type: "disabled" });
+    expect(arg.model).toBe("claude-sonnet-5-5");
+    expect(arg.thinking).toEqual({ type: "between_tools" });
   });
 
   it("sets an explicit budget instead of falling through to the 1024 default", async () => {
@@ -115,7 +119,7 @@ describe("rewriteRoleBullets — the Claude thinking-budget fix", () => {
     const rows = await ai.rewriteRoleBullets({
       bullets: ["", "   ", null],
       role: "Finance Analyst",
-      meta: { modelId: "claude-sonnet-5" },
+      meta: { modelId: "claude-sonnet-5-5" },
     });
 
     expect(rows).toEqual([]);

@@ -34,7 +34,8 @@ describe("the conversation limiter", () => {
     const app = appFor(() => "user-a");
     for (let turn = 0; turn < 45; turn += 1) {
       const res = await request(app).post("/chat");
-      if (res.statusCode !== 200) throw new Error(`turn ${turn + 1} was blocked (${res.statusCode})`);
+      if (res.statusCode !== 200)
+        throw new Error(`turn ${turn + 1} was blocked (${res.statusCode})`);
     }
   });
 

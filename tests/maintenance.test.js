@@ -150,9 +150,7 @@ describe("Maintenance gate — the onboarding exemption", () => {
 
   it("does not open the rest of the user API", async () => {
     asUser({ onboardingCompleted: false });
-    const res = await request(app)
-      .get("/api/users/profile")
-      .set("Authorization", "Bearer token");
+    const res = await request(app).get("/api/users/profile").set("Authorization", "Bearer token");
     expect(res.statusCode).toBe(503);
   });
 

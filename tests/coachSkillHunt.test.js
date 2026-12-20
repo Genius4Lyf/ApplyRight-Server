@@ -6,12 +6,7 @@
 // CLAIM experience they don't have. These test the PURE helpers, so the ladder's rules are
 // provable without an AI round-trip.
 const coach = require("../src/controllers/coach.controller");
-const {
-  declinedRequirementKeys,
-  huntContextsForDraft,
-  buildHuntProbe,
-  verifyProbeResult,
-} = coach;
+const { declinedRequirementKeys, huntContextsForDraft, buildHuntProbe, verifyProbeResult } = coach;
 
 // A trade with no spreadsheets in sight, deliberately: nothing in this design is
 // spreadsheet-shaped. The requirement is whatever THIS employer asked for.
@@ -144,7 +139,10 @@ describe("verifyProbeResult — the honesty ladder is verified, not trusted", ()
   // tempts a model to treat an adjacent activity as proof.
   it("REJECTS a proof-signal-only claim — adjacent activity is not evidence", () => {
     const softTurns = [
-      { who: "user", text: "I prioritised patients as they came in, but I never did triage formally." },
+      {
+        who: "user",
+        text: "I prioritised patients as they came in, but I never did triage formally.",
+      },
     ];
     const verdict = verifyProbeResult({
       probeResult: { level: "regular", evidenceIndex: 0 },
@@ -171,9 +169,7 @@ describe("verifyProbeResult — the honesty ladder is verified, not trusted", ()
   });
 
   it("accepts an ALIAS as naming the requirement", () => {
-    const aliasTurns = [
-      { who: "user", text: "I did triage assessment every shift on the ward." },
-    ];
+    const aliasTurns = [{ who: "user", text: "I did triage assessment every shift on the ward." }];
     const verdict = verifyProbeResult({
       probeResult: { level: "basic", evidenceIndex: 0 },
       evidence: [

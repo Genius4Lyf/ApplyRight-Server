@@ -397,7 +397,7 @@ describe("analysis.controller — money correctness", () => {
   // nothing — and a Standard letter must keep the exact pricing it has always had.
   describe("POST /api/analysis/:id/generate-cover-letter — model tiers", () => {
     const FLAGSHIP_COSTS = require("../src/config/creditCosts").DEFAULT_FLAGSHIP_CREDIT_COSTS;
-    const PRO_MODEL = "claude-sonnet-5"; // the exposed flagship in config/catalog
+    const PRO_MODEL = "claude-sonnet-5-5"; // the exposed flagship in config/catalog
 
     beforeEach(() => {
       Application.findOne.mockResolvedValue({
@@ -481,7 +481,7 @@ describe("analysis.controller — money correctness", () => {
       // the multi-provider dispatcher, which resolves the provider first.
       //
       // The pick used to arrive on `model`. "gpt-5-mini" survived that by coincidence —
-      // same string, same provider — but claude-sonnet-5, the only exposed flagship and
+      // same string, same provider — but claude-sonnet-5-5, the only exposed flagship and
       // the thing a user pays 10 credits for, was posted to OpenAI as a model that does
       // not exist there. This assertion passed throughout, because it only ever checked
       // that the value landed on A key rather than on the key that routes.

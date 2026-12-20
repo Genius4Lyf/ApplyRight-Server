@@ -58,7 +58,10 @@ const resolveForAction = async ({ action, sessionModelId, draft, user }) => {
   if (!gate.ok) gate = await gateModel(DEFAULT_MODEL); // stale/hidden pick → safe default
   const modelId = gate.ok ? gate.modelId : DEFAULT_MODEL;
   const tier = gate.ok ? gate.tier : "light";
-  const cost = await costForAction(action, tier);
+  // A model can price an action below its tier (Terra writes a bullet for 1 credit where
+  // the flagship tier charges 2). Only a whole number of credits counts as an override.
+  const own = gate.ok ? gate.row?.creditCosts?.[action] : undefined;
+  const cost = Number.isInteger(own) && own >= 0 ? own : await costForAction(action, tier);
   return { modelId, tier, cost };
 };
 
