@@ -727,13 +727,28 @@ exports.ariaVoiceTurn = async (req, res) => {
 
     let userText = "";
     if (req.file?.buffer?.length) {
-      userText = await ariaVoice.transcribe({
-        buffer: req.file.buffer,
-        mimeType: req.file.mimetype,
-        lang: session.lang,
-      });
+      try {
+        userText = await ariaVoice.transcribe({
+          buffer: req.file.buffer,
+          mimeType: req.file.mimetype,
+          lang: session.lang,
+        });
+      } catch (err) {
+        if (err?.code === "CLIP_TOO_LARGE") throw err;
+        // Her hearing, not her answer, failed: the call screen says so, so the caller isn't
+        // left talking into nothing (GENIUS, Dec 20 2026: "I don't think my response is
+        // going through"). A 401 here usually means the key can't use speech to text.
+        console.error("[AriaVoice] speech to text failed", err?.status, err?.message);
+        return res.status(502).json({
+          message: "ARIA couldn't hear that. Please try again.",
+          code: "HEARING_FAILED",
+          sttStatus: err?.status || null,
+        });
+      }
       // Silence, a cough or a tap: nothing to answer, nothing charged beyond the clip.
-      if (!userText) return res.json({ userText: "", ariaText: "", finish: false, audio: null });
+      if (!userText) {
+        return res.json({ userText: "", ariaText: "", finish: false, audio: null, heard: false });
+      }
       session.turns.push({ who: "user", text: userText });
     } else if (!greet && !notes.length) {
       return res.status(400).json({ message: "Nothing to answer." });

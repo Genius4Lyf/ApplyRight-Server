@@ -83,7 +83,13 @@ const transcribe = async ({ buffer, mimeType = "audio/webm", lang }) => {
   }
   const form = new FormData();
   form.append("model_id", STT_MODEL());
-  const ext = /mp4|m4a|aac/.test(mimeType) ? "m4a" : /ogg/.test(mimeType) ? "ogg" : "webm";
+  const ext = /mpeg|mp3/.test(mimeType)
+    ? "mp3"
+    : /mp4|m4a|aac/.test(mimeType)
+      ? "m4a"
+      : /ogg/.test(mimeType)
+        ? "ogg"
+        : "webm";
   form.append("file", new Blob([buffer], { type: mimeType }), `turn.${ext}`);
   if (lang === "en" || lang === "fr") form.append("language_code", lang);
   form.append("tag_audio_events", "false");

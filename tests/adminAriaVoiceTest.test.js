@@ -5,6 +5,7 @@ jest.mock("../src/services/ariaVoice.service", () => ({
   isConfigured: jest.fn(() => true),
   nextLine: jest.fn(),
   synthesize: jest.fn(),
+  transcribe: jest.fn(),
 }));
 
 const ariaVoice = require("../src/services/ariaVoice.service");
@@ -27,6 +28,32 @@ describe("admin: test ARIA's call voice", () => {
     expect(data.voice.ok).toBe(true);
     expect(data.voice.audio).toBe(Buffer.from("mp3").toString("base64"));
     expect(ariaVoice.synthesize).toHaveBeenCalledWith({ text: "Hi, I'm ARIA." });
+  });
+
+  it("checks her hearing with her own line", async () => {
+    ariaVoice.nextLine.mockResolvedValue({ say: "Hi, I'm ARIA." });
+    ariaVoice.synthesize.mockResolvedValue(Buffer.from("mp3"));
+    ariaVoice.transcribe.mockResolvedValue("Hi, I'm Aria.");
+    const data = await run();
+    expect(ariaVoice.transcribe).toHaveBeenCalledWith(
+      expect.objectContaining({ mimeType: "audio/mpeg", lang: "en" })
+    );
+    expect(data.hearing).toEqual({ ok: true, text: "Hi, I'm Aria." });
+  });
+
+  it("says when her hearing fails though her voice works", async () => {
+    ariaVoice.nextLine.mockResolvedValue({ say: "Hi." });
+    ariaVoice.synthesize.mockResolvedValue(Buffer.from("mp3"));
+    const err = new Error("Speech to text failed (401) missing_permissions");
+    err.status = 401;
+    ariaVoice.transcribe.mockRejectedValue(err);
+    const data = await run();
+    expect(data.voice.ok).toBe(true);
+    expect(data.hearing).toEqual({
+      ok: false,
+      status: 401,
+      error: "Speech to text failed (401) missing_permissions",
+    });
   });
 
   it("says what ElevenLabs answered when her voice fails", async () => {
