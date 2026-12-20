@@ -1,6 +1,6 @@
 // Aria calls paid in credits (voice plan stage 4, owner's decision 2026-12-19).
 //
-// 8 credits a minute, billed per 30 seconds. Minutes someone already bought go first; credits
+// 10 credits a minute (raised from 8 on 2026-12-20), billed per 30 seconds. Minutes someone already bought go first; credits
 // pay for the rest, held when the call starts and returned for unused 30-second blocks when it
 // settles. No free minutes.
 const request = require("supertest");
@@ -68,27 +68,27 @@ beforeEach(() => {
 afterEach(() => jest.clearAllTimers());
 
 describe("starting a call", () => {
-  it("pays with credits when no minutes were bought, 4 credits for each 30 seconds", async () => {
+  it("pays with credits when no minutes were bought, 5 credits for each 30 seconds", async () => {
     asUser({ secondsRemaining: 0 }, { credits: 100 });
     const res = await start();
     expect(res.status).toBe(200);
-    // 100 credits buy 25 blocks (750 s); the call is capped at 600 s, so 20 blocks are held.
+    // 100 credits buy 20 blocks (600 s), exactly the 600 s cap, so all 20 blocks are held.
     expect(res.body.reservedSec).toBe(600);
-    expect(spendCall()[1].$inc.credits).toBe(-80);
+    expect(spendCall()[1].$inc.credits).toBe(-100);
     const [, update] = reserveCall();
     expect(update.$inc["ariaCall.secondsRemaining"]).toBe(-0);
     expect(update.$set["ariaCall.activeReservation"]).toMatchObject({
       reservedSec: 600,
       minutesSec: 0,
-      creditsReserved: 80,
+      creditsReserved: 100,
     });
   });
 
   it("uses bought minutes first, and credits only for the rest", async () => {
     asUser({ secondsRemaining: 240 }, { credits: 20 });
     const res = await start();
-    // 240 s of minutes + 5 blocks (150 s) of credits.
-    expect(res.body.reservedSec).toBe(390);
+    // 240 s of minutes + 4 blocks (120 s) of credits.
+    expect(res.body.reservedSec).toBe(360);
     expect(spendCall()[1].$inc.credits).toBe(-20);
     expect(reserveCall()[1].$set["ariaCall.activeReservation"]).toMatchObject({
       minutesSec: 240,
@@ -131,11 +131,11 @@ describe("settling a call paid partly in credits", () => {
     seed({ reservedSec: 540, minutesSec: 240, creditsReserved: 80 });
     await settleReservation({ userId, reservationId, usedSec: 310 });
     const [, update] = User.updateOne.mock.calls[0];
-    // Minutes are used up; 70 s of credit time is 3 blocks (12 credits); 68 come back.
+    // Minutes are used up; 70 s of credit time is 3 blocks (15 credits); 65 come back.
     expect(update.$inc["ariaCall.secondsRemaining"]).toBeUndefined();
-    expect(update.$inc.credits).toBe(68);
+    expect(update.$inc.credits).toBe(65);
     expect(Transaction.create).toHaveBeenCalledWith(
-      expect.objectContaining({ amount: 68, type: "aria_call" })
+      expect.objectContaining({ amount: 65, type: "aria_call" })
     );
   });
 
@@ -183,12 +183,12 @@ describe("what the app is told a call can use", () => {
     });
     const res = await request(app).get("/api/billing/entitlement").set("Authorization", "Bearer t");
     expect(res.status).toBe(200);
-    // 90 s of minutes + 7 blocks (210 s) of credits.
+    // 90 s of minutes + 6 blocks (180 s) of credits.
     expect(res.body.ariaCall).toMatchObject({
-      secondsRemaining: 300,
-      minutesRemaining: 5,
+      secondsRemaining: 270,
+      minutesRemaining: 4,
       boughtSecondsRemaining: 90,
-      creditsPerMinute: 8,
+      creditsPerMinute: 10,
     });
   });
 });

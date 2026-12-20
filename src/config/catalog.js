@@ -22,13 +22,14 @@ const FREE_TASTE_SEC = 300; // 5 minutes
 // budgetCap = min(cap, balance) — and ARIA_LIVE_MAX_SESSION_SEC backstops both.
 const ARIA_CALL_MAX_SESSION_SEC = 600; // 10 minutes
 
-// Aria calls paid in CREDITS (voice plan stage 4, owner's decision 2026-12-19): 8 credits a
-// minute, billed per 30 seconds, time on hold free. Minutes someone already bought are used
-// first; credits pay for the rest. No free minutes.
-const ARIA_CALL_CREDITS_PER_MINUTE = 8;
+// Aria calls paid in CREDITS (voice plan stage 4, owner's decision 2026-12-19; raised from 8
+// to 10 on 2026-12-20 with the cheaper minute packs): 10 credits a minute (~₦67), billed per
+// 30 seconds, time on hold free. Minutes someone already bought are used first; credits pay
+// for the rest. No free minutes.
+const ARIA_CALL_CREDITS_PER_MINUTE = 10;
 const ARIA_CALL_BILLING_BLOCK_SEC = 30;
 const ARIA_CALL_CREDITS_PER_BLOCK =
-  (ARIA_CALL_CREDITS_PER_MINUTE * ARIA_CALL_BILLING_BLOCK_SEC) / 60; // 4
+  (ARIA_CALL_CREDITS_PER_MINUTE * ARIA_CALL_BILLING_BLOCK_SEC) / 60; // 5
 
 // Minimum interview length (seconds) before the AI scorecard ("review") is run.
 // The grading call is the costly part of a session, so we only spend it once the
@@ -266,13 +267,14 @@ const CATALOG = {
   // bought by different people: minutes spent describing a job you had are not minutes spent
   // rehearsing an interview.
   //
-  // Same ENGINE as the interview though (gpt-realtime-2.1-mini), so the same ~₦50/min cost
-  // basis — and a build call is even more listening-heavy than an interview, since Aria asks
-  // one short question and the user talks. Priced ₦100 → ₦83/min for 50% → 40% margin, and
-  // strictly descending so "best value" on the last row is literally true.
+  // 2026-12-20 (owner's decision): priced for the ElevenLabs engine (Scribe STT +
+  // gpt-6-luna + flash TTS), about ₦30 a talk-minute, ₦41 when Aria does most of the talking.
+  // Ladder ₦60 → ₦55 → ₦50 a minute, strictly descending so "best value" on the last row is
+  // literally true; about 49% → 39% margin at ₦30. On the older Realtime engine (~₦50/min)
+  // these prices leave almost nothing, so the ElevenLabs engine should be on when they ship.
   //
-  // This ladder started at ₦150/min when the feature ran on gpt-live-1 at a flat $0.05/min.
-  // Moving to the interview's engine is where the ₦500 came off a 10-minute pack.
+  // aria_10 (₦1,000) is retired in favour of aria_15; the row stays so old payments still
+  // resolve their label and minutes.
   //
   // purpose "aria_topup" is what routes the grant to ariaCall.secondsRemaining instead of
   // liveInterview.secondsRemaining. See subscription.grantEntitlement.
@@ -283,12 +285,21 @@ const CATALOG = {
     amountNgn: 1000,
     amountUsd: 1.5,
     minutes: 10,
+    retired: true, // replaced by aria_15 on 2026-12-20
+  },
+  aria_15: {
+    id: "aria_15",
+    label: "15 Aria call minutes",
+    purpose: "aria_topup",
+    amountNgn: 900,
+    amountUsd: 1.5,
+    minutes: 15,
   },
   aria_30: {
     id: "aria_30",
     label: "30 Aria call minutes",
     purpose: "aria_topup",
-    amountNgn: 2700,
+    amountNgn: 1650,
     amountUsd: 3.5,
     minutes: 30,
   },
@@ -296,7 +307,7 @@ const CATALOG = {
     id: "aria_60",
     label: "60 Aria call minutes",
     purpose: "aria_topup",
-    amountNgn: 5000,
+    amountNgn: 3000,
     amountUsd: 6,
     minutes: 60,
   },

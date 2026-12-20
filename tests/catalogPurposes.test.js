@@ -43,9 +43,9 @@ describe("catalog purposes ↔ Payment.purpose", () => {
   it("keeps Aria call minutes and interview minutes as distinct purposes", () => {
     // The whole reason there are two balances. If these ever collapse into one value, money
     // paid for build calls starts topping up interview practice and nothing errors.
-    expect(CATALOG.aria_10.purpose).toBe("aria_topup");
+    expect(CATALOG.aria_15.purpose).toBe("aria_topup");
     expect(CATALOG.topup_10.purpose).toBe("topup");
-    expect(CATALOG.aria_10.purpose).not.toBe(CATALOG.topup_10.purpose);
+    expect(CATALOG.aria_15.purpose).not.toBe(CATALOG.topup_10.purpose);
   });
 });
 
@@ -54,8 +54,8 @@ describe("receipt lines name the right product", () => {
   const linesFor = (id) => subscription.receiptLinesFor(CATALOG[id]).join(" ");
 
   it("calls Aria call minutes what they are", () => {
-    expect(linesFor("aria_10")).toMatch(/Aria call minute/i);
-    expect(linesFor("aria_10")).not.toMatch(/interview/i);
+    expect(linesFor("aria_15")).toMatch(/Aria call minute/i);
+    expect(linesFor("aria_15")).not.toMatch(/interview/i);
   });
 
   it("still calls interview minutes what THEY are", () => {

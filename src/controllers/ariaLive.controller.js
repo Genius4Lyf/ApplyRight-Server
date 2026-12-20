@@ -284,7 +284,7 @@ exports.createAriaLiveSession = async (req, res) => {
     }
 
     // WHAT PAYS FOR THE CALL (voice plan stage 4, owner's decision 2026-12-19). Minutes
-    // they already bought go first; credits pay for the rest at 8 a minute, held in 30-second
+    // they already bought go first; credits pay for the rest at 10 a minute, held in 30-second
     // blocks and returned unused when the call settles. No free minutes, so nothing to spend
     // is the out-of-minutes boundary.
     const minutesAvail = Math.max(0, Number(ac.secondsRemaining) || 0);
