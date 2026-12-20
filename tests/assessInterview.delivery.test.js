@@ -270,9 +270,15 @@ describe("archetype-aware grading (Phase 5)", () => {
       arch.getArchetype("behavioural", "grad")
     );
     const sys = systemOf(sent[0]);
-    ["relevance", "evidence", "structure", "communication", "depth", "motivation", "consistency"].forEach(
-      (k) => expect(sys).toContain(`"${k}"`)
-    );
+    [
+      "relevance",
+      "evidence",
+      "structure",
+      "communication",
+      "depth",
+      "motivation",
+      "consistency",
+    ].forEach((k) => expect(sys).toContain(`"${k}"`));
   });
 });
 

@@ -24,7 +24,11 @@ const mockOpenAICtor = jest.fn().mockImplementation(() => ({
 }));
 jest.mock("openai", () => mockOpenAICtor);
 jest.mock("@anthropic-ai/sdk", () =>
-  jest.fn().mockImplementation(() => ({ messages: { create: mockAnthropicCreate } }))
+  jest.fn().mockImplementation(() => ({
+    messages: { create: mockAnthropicCreate },
+    // Sonnet 5.5 is called through the beta endpoint (server-side fallback).
+    beta: { messages: { create: mockAnthropicCreate } },
+  }))
 );
 jest.mock("../src/models/AICallLog", () => ({ create: mockLogCreate }));
 
@@ -36,7 +40,7 @@ test("callModel retains a plain-text reply when JSON output was requested", asyn
     usage: {},
   });
 
-  await expect(ai.callModel("claude-sonnet-5", { user: "hi", json: true })).rejects.toMatchObject({
+  await expect(ai.callModel("claude-sonnet-5-5", { user: "hi", json: true })).rejects.toMatchObject({
     name: "AIJSONParseError",
     response: "That's solid experience.",
   });
@@ -66,21 +70,23 @@ describe("callModel — routes to the correct provider client", () => {
   it("an OpenAI model → openai chat.completions with its apiModel", async () => {
     const out = await ai.callModel("gpt-6.1-terra", { user: "hi" });
     expect(out).toBe("openai-out");
-    expect(mockOpenAICreate).toHaveBeenCalledWith(expect.objectContaining({ model: "gpt-6.1-terra" }));
+    expect(mockOpenAICreate).toHaveBeenCalledWith(
+      expect.objectContaining({ model: "gpt-6.1-terra" })
+    );
   });
 
-  it("claude-sonnet-5 → anthropic messages.create with prompt caching on the system block", async () => {
-    const out = await ai.callModel("claude-sonnet-5", { system: "SYS", user: "hi" });
+  it("claude-sonnet-5-5 → anthropic messages.create with prompt caching on the system block", async () => {
+    const out = await ai.callModel("claude-sonnet-5-5", { system: "SYS", user: "hi" });
     expect(out).toBe("anthropic-out");
     const arg = mockAnthropicCreate.mock.calls[0][0];
-    expect(arg.model).toBe("claude-sonnet-5");
+    expect(arg.model).toBe("claude-sonnet-5-5");
     expect(arg.temperature).toBeUndefined();
     expect(arg.thinking).toBeUndefined();
     expect(arg.system[0].cache_control).toEqual({ type: "ephemeral" });
   });
 
   it("can disable Sonnet 5 thinking for small structured-output calls", async () => {
-    await ai.callModel("claude-sonnet-5", {
+    await ai.callModel("claude-sonnet-5-5", {
       user: "write bullets",
       maxTokens: 4096,
       disableThinking: true,
@@ -88,9 +94,9 @@ describe("callModel — routes to the correct provider client", () => {
 
     expect(mockAnthropicCreate).toHaveBeenCalledWith(
       expect.objectContaining({
-        model: "claude-sonnet-5",
+        model: "claude-sonnet-5-5",
         max_tokens: 4096,
-        thinking: { type: "disabled" },
+        thinking: { type: "between_tools" },
       })
     );
   });
@@ -108,15 +114,15 @@ describe("callModel — routes to the correct provider client", () => {
     });
     await expect(
       ai.generateBulletsFromDescription("Built and maintained reliable backend APIs", 1, {
-        meta: { modelId: "claude-sonnet-5" },
+        meta: { modelId: "claude-sonnet-5-5" },
       })
     ).resolves.toEqual(["Built reliable APIs"]);
 
     expect(mockAnthropicCreate).toHaveBeenCalledWith(
       expect.objectContaining({
-        model: "claude-sonnet-5",
+        model: "claude-sonnet-5-5",
         max_tokens: 4096,
-        thinking: { type: "disabled" },
+        thinking: { type: "between_tools" },
       })
     );
   });
@@ -184,22 +190,20 @@ describe("callModel — routes to the correct provider client", () => {
         [],
         "",
         true,
-        { modelId: "claude-sonnet-5" }
+        { modelId: "claude-sonnet-5-5" }
       )
     ).resolves.toEqual(
       expect.objectContaining({
-        suggestions: [
-          expect.objectContaining({ category: "Data Management", skills: ["SQL"] }),
-        ],
+        suggestions: [expect.objectContaining({ category: "Data Management", skills: ["SQL"] })],
         confirmationCandidates: [],
       })
     );
 
     expect(mockAnthropicCreate).toHaveBeenCalledWith(
       expect.objectContaining({
-        model: "claude-sonnet-5",
+        model: "claude-sonnet-5-5",
         max_tokens: 8192,
-        thinking: { type: "disabled" },
+        thinking: { type: "between_tools" },
       })
     );
     expect(mockAnthropicCreate.mock.calls[0][0].messages[0].content).toContain(
@@ -222,8 +226,6 @@ describe("callModel — routes to the correct provider client", () => {
   it("a model whose provider key is missing FALLS BACK to the default (openai), never mock", async () => {
     // MOONSHOT_API_KEY is unset → kimi falls back to DEFAULT_MODEL (gpt-6-luna / openai).
     await ai.callModel("kimi-k2.5", { user: "hi" });
-    expect(mockOpenAICreate).toHaveBeenCalledWith(
-      expect.objectContaining({ model: "gpt-6-luna" })
-    );
+    expect(mockOpenAICreate).toHaveBeenCalledWith(expect.objectContaining({ model: "gpt-6-luna" }));
   });
 });

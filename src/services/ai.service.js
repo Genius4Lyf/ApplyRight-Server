@@ -342,6 +342,27 @@ const openaiSampling = (apiModel, { temperature, maxTokens, disableThinking }) =
   };
 };
 
+// Anthropic request settings by model. Sonnet 5 and 5.5 think adaptively by default and
+// reject non-default sampling, so neither gets a temperature; older models keep it.
+// "Thinking off" differs: Sonnet 5 takes {type:"disabled"}, Sonnet 5.5 rejects that with a
+// 400 and takes {type:"between_tools"} instead (no tools here, so no thinking at all).
+// When Sonnet 5.5 does think, the thinking shares max_tokens, so it gets the same headroom
+// the OpenAI reasoning models get; the cap bounds generation, it does not bill.
+const anthropicSampling = (apiModel, { temperature, maxTokens, disableThinking }) => {
+  if (apiModel === "claude-sonnet-5-5") {
+    return disableThinking
+      ? { max_tokens: maxTokens || 1024, thinking: { type: "between_tools" } }
+      : { max_tokens: (maxTokens || 1024) + REASONING_HEADROOM };
+  }
+  if (apiModel === "claude-sonnet-5") {
+    return {
+      max_tokens: maxTokens || 1024,
+      ...(disableThinking ? { thinking: { type: "disabled" } } : {}),
+    };
+  }
+  return { max_tokens: maxTokens || 1024, temperature };
+};
+
 const callJSON = async ({
   system,
   user,
@@ -716,18 +737,21 @@ const callModel = async (
         tokensOutput: resp.usage?.completion_tokens,
       };
     } else if (provider === "anthropic") {
-      const resp = await client.messages.create({
+      const isSonnet55 = apiModel === "claude-sonnet-5-5";
+      // Sonnet 5.5 goes through the beta endpoint for one thing: a server-side fallback to
+      // Sonnet 5 when its safety classifiers decline a request, so a CV bullet that trips
+      // one still gets written instead of failing.
+      const create = isSonnet55
+        ? (body) =>
+            client.beta.messages.create({
+              ...body,
+              betas: ["server-side-fallback-2026-07-01"],
+              fallbacks: [{ model: "claude-sonnet-5" }],
+            })
+        : (body) => client.messages.create(body);
+      const resp = await create({
         model: apiModel,
-        max_tokens: maxTokens || 1024,
-        // Sonnet 5 enables adaptive thinking by default and rejects non-default
-        // sampling parameters. Small structured-output operations can explicitly
-        // disable thinking so reasoning tokens cannot consume the response budget.
-        // Older Anthropic models keep the caller's temperature.
-        ...(apiModel === "claude-sonnet-5"
-          ? disableThinking
-            ? { thinking: { type: "disabled" } }
-            : {}
-          : { temperature }),
+        ...anthropicSampling(apiModel, { temperature, maxTokens, disableThinking }),
         // Prompt caching on the system block (system prompt + JD + CV context) — the big
         // margin lever on flagship: repeated turns reuse the cached prefix.
         //
@@ -744,6 +768,15 @@ const callModel = async (
           content: m.content,
         })),
       });
+      // A decline (after the fallback, if any) is HTTP 200 with no usable text. Thrown so
+      // the caller answers with its usual error and charges nothing, rather than saving an
+      // empty result.
+      if (resp.stop_reason === "refusal") {
+        throw new Error(
+          `Anthropic declined the request (${resp.stop_details?.category || "refusal"})`
+        );
+      }
+      // Thinking blocks carry `thinking`, not `text`, so they drop out here.
       content = (resp.content || []).map((b) => b.text || "").join("");
       truncated = resp.stop_reason === "max_tokens";
       usage = {
@@ -6579,6 +6612,7 @@ Return JSON matching exactly:
 };
 
 module.exports = {
+  anthropicSampling,
   resolveTextModel,
   analyzeProfile,
   extractJobRequirements,

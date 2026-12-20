@@ -119,12 +119,9 @@ describe("stageDirective — reconciling with the TARGET JOB's seniority", () =>
     expect(block).toMatch(/Aim the VOCABULARY at the job/i);
   });
 
-  it.each(["lead", "manager", "director", "executive"])(
-    "fires for '%s' too",
-    (seniority) => {
-      expect(stageDirective("grad", "experience", { seniority })).toMatch(/CONFLICT NOTICE/);
-    }
-  );
+  it.each(["lead", "manager", "director", "executive"])("fires for '%s' too", (seniority) => {
+    expect(stageDirective("grad", "experience", { seniority })).toMatch(/CONFLICT NOTICE/);
+  });
 
   it("stays silent when there is no conflict to reconcile", () => {
     expect(stageDirective("grad", "experience", { seniority: "entry" })).not.toMatch(

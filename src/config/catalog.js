@@ -362,6 +362,7 @@ const EST_COST_NGN_PER_MIN = {
 const EST_TEXT_COST_USD_PER_MTOK = {
   "gpt-6-luna": { in: 0.1, out: 0.5 },
   "gpt-6.1-terra": { in: 1.0, out: 5.0 },
+  "claude-sonnet": { in: 2.0, out: 10.0 },
   "gpt-4o-mini": { in: 0.15, out: 0.6 },
   "gpt-4o": { in: 2.5, out: 10.0 },
 };
@@ -449,23 +450,40 @@ const DEFAULT_MODELS = Object.freeze({
     outUsdPer1M: 9.0,
     exposed: false,
   },
+  // Replaced by claude-sonnet-5-5 on 2026-12-20 (same $2 / $10). Kept, unexposed, so old
+  // logs still price; a stored pick of it resolves to 5.5 through LEGACY_MODEL_ALIASES.
   "claude-sonnet-5": {
     provider: "anthropic",
     apiModel: "claude-sonnet-5",
     tier: "flagship",
     inUsdPer1M: 2.0,
     outUsdPer1M: 10.0,
+    exposed: false,
+  },
+  // THE TWO BULLET WRITERS (owner's decision 2026-12-20): "Claude" and "ChatGPT" in the
+  // bullets drawer. Sonnet 5.5 prices at the flagship tier (2 credits a bullet); Terra
+  // costs half as much to run, so `creditCosts` takes its bullet down to 1 credit.
+  // ~5k tokens in / 1.5k out per 6 bullets at ₦1,550/$: Sonnet ₦6.46 a bullet, Terra ₦3.23,
+  // both about a 50% margin at ₦6.67 a credit.
+  "claude-sonnet-5-5": {
+    provider: "anthropic",
+    apiModel: "claude-sonnet-5-5",
+    tier: "flagship",
+    inUsdPer1M: 2.0,
+    outUsdPer1M: 10.0,
     exposed: true,
   },
-  // Took gpt-4o's place (retired 2027-01-14) as the OpenAI admin/cost option on this rung,
-  // and is the stronger text model for paid seekers + agents (ai.service STRONG_MODEL).
+  // Took gpt-4o's place (retired 2027-01-14) as the OpenAI model on this rung, and is the
+  // stronger text model for paid seekers + agents (ai.service STRONG_MODEL).
   "gpt-6.1-terra": {
     provider: "openai",
     apiModel: "gpt-6.1-terra",
     tier: "flagship",
     inUsdPer1M: 1.0,
     outUsdPer1M: 5.0,
-    exposed: false,
+    exposed: true,
+    // Per-model price for an action, over the tier's table (modelSelection.resolveForAction).
+    creditCosts: { GENERATE_BULLET: 1 },
   },
 });
 
@@ -478,6 +496,7 @@ const DEFAULT_MODELS = Object.freeze({
 const LEGACY_MODEL_ALIASES = Object.freeze({
   "gpt-4o-mini": "gpt-6-luna",
   "gpt-4o": "gpt-6.1-terra",
+  "claude-sonnet-5": "claude-sonnet-5-5",
 });
 const canonicalModelId = (id) => (typeof id === "string" && LEGACY_MODEL_ALIASES[id]) || id;
 
@@ -539,6 +558,7 @@ const priceForModel = (model) => {
   const m = String(model || "").toLowerCase();
   if (m.includes("luna")) return EST_TEXT_COST_USD_PER_MTOK["gpt-6-luna"];
   if (m.includes("terra")) return EST_TEXT_COST_USD_PER_MTOK["gpt-6.1-terra"];
+  if (m.includes("claude-sonnet")) return EST_TEXT_COST_USD_PER_MTOK["claude-sonnet"];
   if (m.includes("mini")) return EST_TEXT_COST_USD_PER_MTOK["gpt-4o-mini"];
   if (m.includes("gpt-4o")) return EST_TEXT_COST_USD_PER_MTOK["gpt-4o"];
   return EST_TEXT_COST_USD_PER_MTOK["gpt-4o-mini"];

@@ -48,7 +48,8 @@ const base = { candidateName: "Daniel", timeOfDay: "morning" };
 const spine = [{ question: "Tell me about yourself" }];
 
 const MODES = {
-  solo: () => ai.buildRealtimeInstructions(ctx, { jobTitle: "PM", company: "Acme" }, spine, 10, base),
+  solo: () =>
+    ai.buildRealtimeInstructions(ctx, { jobTitle: "PM", company: "Acme" }, spine, 10, base),
   "pick-a-role": () =>
     ai.buildRealtimeInstructions(ctx, { jobTitle: "PM" }, spine, 10, {
       ...base,
@@ -251,12 +252,15 @@ describe("stage changes the evidence base, not the room (Phase 5)", () => {
   it("does NOT lower the pressure for a graduate", () => {
     expect(grad).toMatch(/same pressure, same standards, same follow-ups/i);
     // The realism boundary is byte-identical at both stages.
-    [/warm in MANNER, neutral in CONTENT/, /THIS NEVER SOFTENS/, /No praise/i, /No reassurance/i].forEach(
-      (re) => {
-        expect(grad).toMatch(re);
-        expect(exp).toMatch(re);
-      }
-    );
+    [
+      /warm in MANNER, neutral in CONTENT/,
+      /THIS NEVER SOFTENS/,
+      /No praise/i,
+      /No reassurance/i,
+    ].forEach((re) => {
+      expect(grad).toMatch(re);
+      expect(exp).toMatch(re);
+    });
   });
 
   it("keeps the challenge level and boundary identical across stages", () => {
@@ -267,7 +271,13 @@ describe("stage changes the evidence base, not the room (Phase 5)", () => {
 
   it("still passes the scripted-line audit with an archetype attached", () => {
     const quoted = [...grad.matchAll(/"([^"\n]{8,140})"/g)].map((m) => m[1]);
-    const allowed = [/^tell me about a time…$/i, /^walk me through how you'd…$/i, /^how would you handle…$/i, /^why are you a good fit for this$/i, /^Tell me about yourself$/i];
+    const allowed = [
+      /^tell me about a time…$/i,
+      /^walk me through how you'd…$/i,
+      /^how would you handle…$/i,
+      /^why are you a good fit for this$/i,
+      /^Tell me about yourself$/i,
+    ];
     expect(quoted.filter((q) => !allowed.some((re) => re.test(q)))).toEqual([]);
   });
 });

@@ -84,7 +84,9 @@ describe("huntOffersForEntry", () => {
   it("stays silent when there is nowhere else to look", () => {
     // One context is the entry we just interviewed: a "hunt" would re-ask the question
     // the user has this moment answered.
-    const draft = DRAFT({ experience: [{ _sortId: "exp-1", title: "Assistant", company: "Acorn" }] });
+    const draft = DRAFT({
+      experience: [{ _sortId: "exp-1", title: "Assistant", company: "Acorn" }],
+    });
     expect(huntOffersForEntry(draft, BRIEF, CHECKS)).toEqual([]);
   });
 
@@ -123,7 +125,11 @@ describe("huntOffersForEntry", () => {
   });
 
   it("skips a malformed check rather than throwing", () => {
-    const checks = [null, { status: "not_demonstrated" }, { requirementId: "req_a", status: "not_demonstrated" }];
+    const checks = [
+      null,
+      { status: "not_demonstrated" },
+      { requirementId: "req_a", status: "not_demonstrated" },
+    ];
     expect(huntOffersForEntry(DRAFT(), BRIEF, checks)).toEqual([
       { requirementId: "req_a", name: "Yardi Voyager" },
     ]);

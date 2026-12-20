@@ -13,7 +13,11 @@ process.env.OPENAI_API_KEY = "k-openai";
 
 const mockAnthropicCreate = jest.fn();
 jest.mock("@anthropic-ai/sdk", () =>
-  jest.fn().mockImplementation(() => ({ messages: { create: mockAnthropicCreate } }))
+  jest.fn().mockImplementation(() => ({
+    messages: { create: mockAnthropicCreate },
+    // Sonnet 5.5 is called through the beta endpoint (server-side fallback).
+    beta: { messages: { create: mockAnthropicCreate } },
+  }))
 );
 jest.mock("openai", () => jest.fn().mockImplementation(() => ({ chat: { completions: {} } })));
 jest.mock("../src/models/AICallLog", () => ({ create: jest.fn().mockResolvedValue({}) }));

@@ -76,8 +76,9 @@ describe("career-stage resolution (resolveCareerStage)", () => {
     expect(
       resolveCareerStage({ draft: { careerStage: "wat", experience: [{ title: "Nurse" }] } })
     ).toBe("experienced");
-    expect(resolveCareerStage({ draft: { careerStage: null, projects: [{ title: "Capstone" }] } }))
-      .toBe("grad");
+    expect(
+      resolveCareerStage({ draft: { careerStage: null, projects: [{ title: "Capstone" }] } })
+    ).toBe("grad");
   });
 });
 

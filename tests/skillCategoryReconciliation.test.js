@@ -1,7 +1,4 @@
-const {
-  reconcileSkillGroups,
-  isCertificationLikeSkill,
-} = require("../src/services/ai.service");
+const { reconcileSkillGroups, isCertificationLikeSkill } = require("../src/services/ai.service");
 
 const detail = (name, refIndex = 0) => ({
   name,
@@ -65,7 +62,9 @@ describe("skill category reconciliation", () => {
       ])
     );
     expect(
-      result.flatMap((group) => group.skills).filter((name) => name === "Electrical Troubleshooting")
+      result
+        .flatMap((group) => group.skills)
+        .filter((name) => name === "Electrical Troubleshooting")
     ).toHaveLength(1);
   });
 

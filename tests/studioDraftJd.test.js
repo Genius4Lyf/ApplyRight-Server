@@ -125,4 +125,3 @@ describe("POST /api/studio/draft-jd", () => {
     expect(res.statusCode).toBe(401);
   });
 });
-

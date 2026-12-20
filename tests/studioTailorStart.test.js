@@ -125,14 +125,14 @@ describe("POST /api/studio/tailor-start", () => {
   });
 
   it("persists a pre-draft model choice on the tailored copy", async () => {
-    const res = await post({ model: "claude-sonnet-5" });
+    const res = await post({ model: "claude-sonnet-5-5" });
 
     expect(res.statusCode).toBe(201);
-    expect(created.studioModelId).toBe("claude-sonnet-5");
+    expect(created.studioModelId).toBe("claude-sonnet-5-5");
     expect(aiService.buildRoleBrief).toHaveBeenCalledWith(
       JOB.jobDescription,
       { title: JOB.jobTitle },
-      expect.objectContaining({ modelId: "claude-sonnet-5" })
+      expect.objectContaining({ modelId: "claude-sonnet-5-5" })
     );
   });
 
@@ -309,10 +309,10 @@ describe("POST /api/studio/build-start", () => {
   });
 
   it("persists a pre-draft model choice on the new build", async () => {
-    const res = await start({ model: "claude-sonnet-5" });
+    const res = await start({ model: "claude-sonnet-5-5" });
 
     expect(res.statusCode).toBe(201);
-    expect(created.studioModelId).toBe("claude-sonnet-5");
+    expect(created.studioModelId).toBe("claude-sonnet-5-5");
   });
 
   it("prefills contact details with the SAME mapping as the builder's Heading step", async () => {
@@ -677,13 +677,13 @@ describe("POST /api/studio/brief-preview", () => {
   });
 
   it("routes a pre-draft preview through the selected model", async () => {
-    const res = await preview({ model: "claude-sonnet-5" });
+    const res = await preview({ model: "claude-sonnet-5-5" });
 
     expect(res.statusCode).toBe(200);
     expect(aiService.buildRoleBrief).toHaveBeenCalledWith(
       JOB.jobDescription,
       { title: JOB.jobTitle },
-      expect.objectContaining({ modelId: "claude-sonnet-5" })
+      expect.objectContaining({ modelId: "claude-sonnet-5-5" })
     );
   });
 

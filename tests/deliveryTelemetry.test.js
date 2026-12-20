@@ -76,7 +76,9 @@ describe("formatDeliveryForPrompt", () => {
   });
 
   it("renders figures in seconds so the assessor can quote them", () => {
-    const out = formatDeliveryForPrompt(summarizeDelivery([answer({ answerDurationMs: 22000 })], ""));
+    const out = formatDeliveryForPrompt(
+      summarizeDelivery([answer({ answerDurationMs: 22000 })], "")
+    );
     expect(out).toMatch(/22s/);
     expect(out).toMatch(/answer length/);
   });
