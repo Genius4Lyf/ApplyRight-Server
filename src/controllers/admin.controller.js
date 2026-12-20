@@ -972,6 +972,49 @@ exports.getSettings = async (req, res) => {
   }
 };
 
+// @desc    Try ARIA's call voice end to end: her words, then her voice
+// @route   POST /api/admin/aria-voice-test
+// @access  Private/Admin
+// A call that opens in silence can fail at either step, and the live call keeps going on
+// her words alone, so the reason only reaches the server log. This runs both steps once,
+// the way a call's first turn does, and says which one failed and what the provider said
+// (GENIUS, Dec 20 2026: "no voice was made, aria introduction she didn't say anything").
+exports.testAriaVoice = async (req, res) => {
+  const ariaVoice = require("../services/ariaVoice.service");
+  const trim = (err) =>
+    String(err?.message || err || "Unknown error")
+      .replace(/sk-[A-Za-z0-9_-]{8,}/g, "[key]")
+      .slice(0, 300);
+  const result = { voiceKeySet: ariaVoice.isConfigured(), words: null, voice: null };
+
+  let say = "Hi, I'm ARIA. Let's build your CV together.";
+  try {
+    const line = await ariaVoice.nextLine({
+      instructions:
+        "You are ARIA, a warm CV coach on a voice call. Greet the person in one short sentence.",
+      meta: { operation: "ariaVoiceAdminTest", userId: req.user?._id },
+    });
+    if (line?.say) say = line.say;
+    result.words = { ok: Boolean(line?.say), text: line?.say || "" };
+  } catch (err) {
+    result.words = { ok: false, error: trim(err) };
+  }
+
+  if (!result.voiceKeySet) {
+    result.voice = { ok: false, error: "ELEVENLABS_API_KEY is not set on the server." };
+  } else {
+    try {
+      const mp3 = await ariaVoice.synthesize({ text: say });
+      result.voice = mp3
+        ? { ok: true, audio: mp3.toString("base64"), audioType: "audio/mpeg" }
+        : { ok: false, error: "ElevenLabs sent back no audio." };
+    } catch (err) {
+      result.voice = { ok: false, status: err?.status || null, error: trim(err) };
+    }
+  }
+  return res.status(200).json({ success: true, data: result });
+};
+
 // @desc    Update system settings
 // @route   PUT /api/v1/admin/settings
 // @access  Private/Admin
