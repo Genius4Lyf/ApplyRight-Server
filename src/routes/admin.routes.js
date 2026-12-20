@@ -16,6 +16,7 @@ const {
   getUserDetails,
   getSettings,
   updateSettings,
+  testAriaVoice,
   getJobSearches,
   getEngagementStats,
   getPayments,
@@ -56,6 +57,7 @@ router.get("/job-searches", admin, getJobSearches);
 // Settings
 router.get("/settings", admin, getSettings);
 router.put("/settings", admin, updateSettings);
+router.post("/aria-voice-test", admin, testAriaVoice);
 
 // Report Screenshot
 router.post("/report-screenshot", admin, generateReportScreenshot);

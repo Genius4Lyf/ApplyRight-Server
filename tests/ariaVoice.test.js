@@ -153,6 +153,26 @@ describe("POST /api/aria-live/turn", () => {
     expect(transcribe).not.toHaveBeenCalled();
   });
 
+  it("says her voice failed when her words come back without audio", async () => {
+    live();
+    open();
+    nextLine.mockResolvedValue({ say: "Hi, I'm ARIA.", finish: false });
+    synthesize.mockRejectedValue(new Error("Text to speech failed (401)"));
+    jest.spyOn(console, "error").mockImplementation(() => {});
+
+    const res = await request(app)
+      .post("/api/aria-live/turn")
+      .set("Authorization", "Bearer t")
+      .field("reservationId", rid)
+      .field("greet", "true");
+
+    expect(res.status).toBe(200);
+    expect(res.body.ariaText).toBe("Hi, I'm ARIA.");
+    expect(res.body.audio).toBeNull();
+    expect(res.body.voiceFailed).toBe(true);
+    console.error.mockRestore();
+  });
+
   it("transcribes the clip, then answers it", async () => {
     live();
     open();

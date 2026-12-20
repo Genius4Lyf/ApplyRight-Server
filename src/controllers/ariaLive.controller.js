@@ -792,6 +792,9 @@ exports.ariaVoiceTurn = async (req, res) => {
     return res.json({
       userText,
       ariaText: line.say,
+      // Her words came back but her voice didn't, so the call screen can say so instead of
+      // sitting in silence.
+      ...(line.say && !audio ? { voiceFailed: true } : {}),
       finish: !!line.finish && !readingAloud,
       // The build call only. `bullets` means the entry's interview is done and the call goes
       // on hold; it only counts while an entry is open.
