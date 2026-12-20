@@ -178,6 +178,49 @@ describe("POST /api/aria-live/session — reserving the minutes", () => {
     expect(settle[1].$set["ariaCall.activeReservation"].reservationId).toBeNull();
   });
 
+  it("settles an ElevenLabs call whose session is gone, instead of refusing a new one", async () => {
+    // A deploy restarts the server and its in-memory call sessions go with it. That call
+    // cannot still be running, so the user must not wait out the reservation (GENIUS, Dec 20).
+    asUser({
+      secondsRemaining: 600,
+      activeReservation: {
+        reservationId: "gone-after-deploy",
+        reservedSec: 600,
+        mode: "paid",
+        engine: "pipeline",
+        startedAt: new Date(Date.now() - 90 * 1000),
+      },
+    });
+    User.updateOne.mockResolvedValue({ modifiedCount: 1 });
+
+    const res = await post({ section: "experience" });
+
+    expect(res.status).toBe(200);
+    const settle = User.updateOne.mock.calls[0];
+    expect(settle[0]["ariaCall.activeReservation.reservationId"]).toBe("gone-after-deploy");
+  });
+
+  it("still refuses a second call while an ElevenLabs call is live on this server", async () => {
+    const ariaVoice = require("../src/services/ariaVoice.service");
+    ariaVoice.openSession({ reservationId: "live-one", userId, ttlSec: 600 });
+    asUser({
+      secondsRemaining: 600,
+      activeReservation: {
+        reservationId: "live-one",
+        reservedSec: 600,
+        mode: "paid",
+        engine: "pipeline",
+        startedAt: new Date(),
+      },
+    });
+
+    const res = await post({ section: "experience" });
+
+    expect(res.status).toBe(409);
+    expect(res.body.code).toBe("CALL_IN_PROGRESS");
+    ariaVoice.closeSession("live-one");
+  });
+
   it("only offers calls on roles and projects", async () => {
     asUser({ secondsRemaining: 600 });
 
