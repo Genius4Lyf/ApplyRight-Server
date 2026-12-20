@@ -934,6 +934,20 @@ exports.getJobSearches = async (req, res) => {
   }
 };
 
+// Which engine new ARIA calls ACTUALLY run on, and why. The admin switch alone isn't
+// enough: ElevenLabs also needs ELEVENLABS_API_KEY on the server, and without it calls
+// quietly stay on Realtime (and the New CV's Call option stays hidden). Mirrors
+// ariaLive.controller's resolveEngine. Only whether the key is there is sent, never the key.
+const ariaLiveStatus = (data) => {
+  const requested = data?.ariaLive?.engine === "pipeline" ? "pipeline" : "realtime";
+  const voiceKeySet = require("../services/ariaVoice.service").isConfigured();
+  return {
+    requested,
+    voiceKeySet,
+    effective: requested === "pipeline" && voiceKeySet ? "pipeline" : "realtime",
+  };
+};
+
 // @desc    Get system settings
 // @route   GET /api/v1/admin/settings
 // @access  Private/Admin
@@ -950,6 +964,7 @@ exports.getSettings = async (req, res) => {
     //  - creditCosts (already on `data`): only the keys an admin has overridden
     data.creditCostDefaults = DEFAULT_CREDIT_COSTS;
     data.creditCostsResolved = resolvedCreditCosts;
+    data.ariaLiveStatus = ariaLiveStatus(data);
     res.status(200).json({ success: true, data });
   } catch (err) {
     console.error(err);
@@ -1012,6 +1027,7 @@ exports.updateSettings = async (req, res) => {
     const data = newSettings.toObject();
     data.creditCostDefaults = DEFAULT_CREDIT_COSTS;
     data.creditCostsResolved = await SettingsService.getCreditCosts();
+    data.ariaLiveStatus = ariaLiveStatus(data);
 
     res.status(200).json({ success: true, data });
   } catch (err) {
