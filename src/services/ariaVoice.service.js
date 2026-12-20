@@ -27,7 +27,10 @@ class AriaVoiceUnavailableError extends Error {
 
 const ELEVEN_BASE = "https://api.elevenlabs.io/v1";
 const STT_MODEL = () => process.env.ELEVENLABS_STT_MODEL || "scribe_v3";
-const TTS_MODEL = () => process.env.ARIA_VOICE_TTS_MODEL || "eleven_flash_v2_5";
+// Eleven v4 Turbo: ElevenLabs' expressive model built for live conversation, about the same
+// speed (~100 ms) and the same price per character as Flash v2.5, which sounded flat
+// (GENIUS, Dec 20 2026: "it sounds ai ish"). ARIA_VOICE_TTS_MODEL on the server overrides it.
+const TTS_MODEL = () => process.env.ARIA_VOICE_TTS_MODEL || "eleven_v4_turbo";
 // Her voice. Separate from Interview Mode's ELEVENLABS_VOICE_ID so the two can differ;
 // falls back to it, then to a stock ElevenLabs voice.
 const VOICE_ID = () =>
@@ -80,7 +83,13 @@ const transcribe = async ({ buffer, mimeType = "audio/webm", lang }) => {
   }
   const form = new FormData();
   form.append("model_id", STT_MODEL());
-  const ext = /mp4|m4a|aac/.test(mimeType) ? "m4a" : /ogg/.test(mimeType) ? "ogg" : "webm";
+  const ext = /mpeg|mp3/.test(mimeType)
+    ? "mp3"
+    : /mp4|m4a|aac/.test(mimeType)
+      ? "m4a"
+      : /ogg/.test(mimeType)
+        ? "ogg"
+        : "webm";
   form.append("file", new Blob([buffer], { type: mimeType }), `turn.${ext}`);
   if (lang === "en" || lang === "fr") form.append("language_code", lang);
   form.append("tag_audio_events", "false");

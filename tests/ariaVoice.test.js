@@ -206,8 +206,35 @@ describe("POST /api/aria-live/turn", () => {
       .field("reservationId", rid)
       .attach("audio", Buffer.from("x"), { filename: "a.webm", contentType: "audio/webm" });
 
-    expect(res.body).toEqual({ userText: "", ariaText: "", finish: false, audio: null });
+    expect(res.body).toEqual({
+      userText: "",
+      ariaText: "",
+      finish: false,
+      audio: null,
+      heard: false,
+    });
     expect(nextLine).not.toHaveBeenCalled();
+  });
+
+  it("says her hearing failed when speech to text refuses the clip", async () => {
+    live();
+    open();
+    const err = new Error("Speech to text failed (401) missing_permissions");
+    err.status = 401;
+    transcribe.mockRejectedValue(err);
+    jest.spyOn(console, "error").mockImplementation(() => {});
+
+    const res = await request(app)
+      .post("/api/aria-live/turn")
+      .set("Authorization", "Bearer t")
+      .field("reservationId", rid)
+      .attach("audio", Buffer.from("x"), { filename: "a.webm", contentType: "audio/webm" });
+
+    expect(res.status).toBe(502);
+    expect(res.body.code).toBe("HEARING_FAILED");
+    expect(res.body.sttStatus).toBe(401);
+    expect(nextLine).not.toHaveBeenCalled();
+    console.error.mockRestore();
   });
 
   it("refuses a turn on a call that is not this user's live reservation", async () => {

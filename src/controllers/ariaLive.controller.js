@@ -255,6 +255,7 @@ exports.createAriaLiveSession = async (req, res) => {
 
     const user = req.user;
     const ac = user.ariaCall || {};
+    const engine = isBuild ? "pipeline" : await resolveEngine();
 
     // An open reservation usually means a call is genuinely live, and minting a second would
     // debit twice for one conversation. But it can also mean a call that CRASHED — the tab
@@ -269,18 +270,33 @@ exports.createAriaLiveSession = async (req, res) => {
         ? (Date.now() - new Date(open.startedAt).getTime()) / 1000
         : Infinity;
       const expiredAfter = (Number(open.reservedSec) || 0) + STALE_GRACE_SEC;
-      if (ageSec < expiredAfter) {
+      // A call on the ElevenLabs engine runs only through its session in this server's
+      // memory. With that gone (the call was ended, or the server restarted on a deploy),
+      // it cannot still be live, so it is settled for the time it could have run rather
+      // than locking the user out until it would have expired (GENIUS, Dec 20 2026:
+      // "ARIA couldn't get the call going" right after a deploy).
+      const pipelineGone =
+        open.engine === "pipeline" && !ariaVoice.getSession(open.reservationId, user._id);
+      if (pipelineGone && ageSec < expiredAfter) {
+        await settleReservation({
+          userId: user._id,
+          reservationId: open.reservationId,
+          usedSec: Math.max(0, Math.min(Number(open.reservedSec) || 0, Math.ceil(ageSec))),
+        });
+      } else if (ageSec < expiredAfter) {
         return res
           .status(409)
           .json({ message: "A call is already in progress.", code: "CALL_IN_PROGRESS" });
       }
       // Charged in full: we never heard how long it ran, and a call we cannot account for
       // must not be free. The clamp in settleReservation makes this the maximum, not a guess.
-      await settleReservation({
-        userId: user._id,
-        reservationId: open.reservationId,
-        usedSec: open.reservedSec,
-      });
+      if (!pipelineGone || ageSec >= expiredAfter) {
+        await settleReservation({
+          userId: user._id,
+          reservationId: open.reservationId,
+          usedSec: open.reservedSec,
+        });
+      }
     }
 
     // WHAT PAYS FOR THE CALL (voice plan stage 4, owner's decision 2026-12-19). Minutes
@@ -339,6 +355,7 @@ exports.createAriaLiveSession = async (req, res) => {
           startedAt,
           mode: "paid",
           sessionId: null,
+          engine,
           minutesSec,
           creditsReserved,
         },
@@ -475,7 +492,7 @@ exports.createAriaLiveSession = async (req, res) => {
 
     // THE CHEAPER ENGINE. Nothing to mint: the call runs turn by turn through
     // POST /aria-live/turn, against the instructions held here for the reservation's life.
-    if ((await resolveEngine()) === "pipeline") {
+    if (engine === "pipeline") {
       ariaVoice.openSession({
         reservationId,
         userId: user._id,
@@ -710,13 +727,28 @@ exports.ariaVoiceTurn = async (req, res) => {
 
     let userText = "";
     if (req.file?.buffer?.length) {
-      userText = await ariaVoice.transcribe({
-        buffer: req.file.buffer,
-        mimeType: req.file.mimetype,
-        lang: session.lang,
-      });
+      try {
+        userText = await ariaVoice.transcribe({
+          buffer: req.file.buffer,
+          mimeType: req.file.mimetype,
+          lang: session.lang,
+        });
+      } catch (err) {
+        if (err?.code === "CLIP_TOO_LARGE") throw err;
+        // Her hearing, not her answer, failed: the call screen says so, so the caller isn't
+        // left talking into nothing (GENIUS, Dec 20 2026: "I don't think my response is
+        // going through"). A 401 here usually means the key can't use speech to text.
+        console.error("[AriaVoice] speech to text failed", err?.status, err?.message);
+        return res.status(502).json({
+          message: "ARIA couldn't hear that. Please try again.",
+          code: "HEARING_FAILED",
+          sttStatus: err?.status || null,
+        });
+      }
       // Silence, a cough or a tap: nothing to answer, nothing charged beyond the clip.
-      if (!userText) return res.json({ userText: "", ariaText: "", finish: false, audio: null });
+      if (!userText) {
+        return res.json({ userText: "", ariaText: "", finish: false, audio: null, heard: false });
+      }
       session.turns.push({ who: "user", text: userText });
     } else if (!greet && !notes.length) {
       return res.status(400).json({ message: "Nothing to answer." });

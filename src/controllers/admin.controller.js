@@ -985,7 +985,12 @@ exports.testAriaVoice = async (req, res) => {
     String(err?.message || err || "Unknown error")
       .replace(/sk-[A-Za-z0-9_-]{8,}/g, "[key]")
       .slice(0, 300);
-  const result = { voiceKeySet: ariaVoice.isConfigured(), words: null, voice: null };
+  const result = {
+    voiceKeySet: ariaVoice.isConfigured(),
+    words: null,
+    voice: null,
+    hearing: null,
+  };
 
   let say = "Hi, I'm ARIA. Let's build your CV together.";
   try {
@@ -1008,6 +1013,22 @@ exports.testAriaVoice = async (req, res) => {
       result.voice = mp3
         ? { ok: true, audio: mp3.toString("base64"), audioType: "audio/mpeg" }
         : { ok: false, error: "ElevenLabs sent back no audio." };
+      // Her hearing: the line she just spoke, sent back through speech to text, the same
+      // call a caller's answer makes. A key that can speak but not listen fails here.
+      if (mp3) {
+        try {
+          const heard = await ariaVoice.transcribe({
+            buffer: mp3,
+            mimeType: "audio/mpeg",
+            lang: "en",
+          });
+          result.hearing = heard
+            ? { ok: true, text: heard }
+            : { ok: false, error: "Speech to text heard nothing in ARIA's own line." };
+        } catch (err) {
+          result.hearing = { ok: false, status: err?.status || null, error: trim(err) };
+        }
+      }
     } catch (err) {
       result.voice = { ok: false, status: err?.status || null, error: trim(err) };
     }

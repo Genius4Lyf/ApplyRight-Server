@@ -122,6 +122,10 @@ const userSchema = new mongoose.Schema(
         // The OpenAI session this reservation is bound to, so the sideband that closes
         // it and the reconcile that settles it are talking about the same call.
         sessionId: { type: String, default: null },
+        // Which engine runs the call. A "pipeline" call only lives in this server's memory
+        // (ariaVoice sessions), so once that is gone (a restart, a deploy) the call cannot
+        // still be running and the reservation can be settled straight away.
+        engine: { type: String, enum: ["realtime", "pipeline", null], default: null },
         // How the reservation was paid (voice plan stage 4): seconds taken from bought
         // minutes, and credits held for the rest. Settlement spends minutes first and
         // returns unused 30-second blocks of credits. A reservation without these was all
