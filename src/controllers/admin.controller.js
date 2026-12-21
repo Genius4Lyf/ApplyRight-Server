@@ -939,13 +939,13 @@ exports.getJobSearches = async (req, res) => {
 // quietly stay on Realtime (and the New CV's Call option stays hidden). Mirrors
 // ariaLive.controller's resolveEngine. Only whether the key is there is sent, never the key.
 const ariaLiveStatus = (data) => {
-  const requested = data?.ariaLive?.engine === "pipeline" ? "pipeline" : "realtime";
+  const asked = data?.ariaLive?.engine;
+  const requested = asked === "pipeline" || asked === "off" ? asked : "realtime";
   const voiceKeySet = require("../services/ariaVoice.service").isConfigured();
-  return {
-    requested,
-    voiceKeySet,
-    effective: requested === "pipeline" && voiceKeySet ? "pipeline" : "realtime",
-  };
+  let effective = "realtime";
+  if (requested === "off") effective = "off";
+  else if (requested === "pipeline" && voiceKeySet) effective = "pipeline";
+  return { requested, voiceKeySet, effective };
 };
 
 // @desc    Get system settings

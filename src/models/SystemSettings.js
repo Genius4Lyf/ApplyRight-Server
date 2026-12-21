@@ -103,10 +103,13 @@ const systemSettingsSchema = new mongoose.Schema(
     // ARIA's build call. "realtime" is today's speech-to-speech model in the browser;
     // "pipeline" is the cheaper ElevenLabs engine (speech to text, a light text model,
     // ElevenLabs voice). Needs ELEVENLABS_API_KEY; without it calls stay on realtime.
+    // "off" turns ARIA calls off for everyone: no call is offered or started, and the call
+    // minutes and packs are hidden. The call code stays, so switching back brings them back
+    // (GENIUS, Dec 21 2026: "Lets turn off call mode on the applyright app").
     ariaLive: {
       engine: {
         type: String,
-        enum: ["realtime", "pipeline"],
+        enum: ["realtime", "pipeline", "off"],
         default: "realtime",
       },
     },

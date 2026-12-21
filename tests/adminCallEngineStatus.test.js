@@ -25,6 +25,15 @@ describe("admin settings: ARIA call engine status", () => {
     else process.env.ELEVENLABS_API_KEY = saved;
   });
 
+  it("says calls are off when they are switched off", async () => {
+    process.env.ELEVENLABS_API_KEY = "test-key";
+    expect(await run("off")).toEqual({
+      requested: "off",
+      voiceKeySet: true,
+      effective: "off",
+    });
+  });
+
   it("runs on ElevenLabs when it is switched on and the key is set", async () => {
     process.env.ELEVENLABS_API_KEY = "test-key";
     expect(await run("pipeline")).toEqual({

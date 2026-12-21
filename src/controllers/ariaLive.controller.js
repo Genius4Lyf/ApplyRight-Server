@@ -49,6 +49,8 @@ const resolveEngine = async () => {
   } catch {
     engine = "realtime";
   }
+  // Calls switched off in Admin > Settings: none is offered or started.
+  if (engine === "off") return "off";
   if (engine === "pipeline" && ariaVoice.isConfigured()) return "pipeline";
   return "realtime";
 };
@@ -245,8 +247,16 @@ exports.createAriaLiveSession = async (req, res) => {
         .status(400)
         .json({ message: "Calls are only available for roles and projects.", code: "NO_VOICE" });
     }
-    // Checked before anything is reserved: a build call needs the three-part engine.
-    if (isBuild && (await resolveEngine()) !== "pipeline") {
+    // Checked before anything is reserved. Calls switched off: no call of any kind.
+    const current = await resolveEngine();
+    if (current === "off") {
+      return res.status(403).json({
+        message: "Calls with ARIA are switched off right now.",
+        code: "CALLS_OFF",
+      });
+    }
+    // A build call needs the three-part engine.
+    if (isBuild && current !== "pipeline") {
       return res.status(409).json({
         message: "Building the whole CV on a call isn't available right now.",
         code: "BUILD_CALL_UNAVAILABLE",
@@ -255,7 +265,7 @@ exports.createAriaLiveSession = async (req, res) => {
 
     const user = req.user;
     const ac = user.ariaCall || {};
-    const engine = isBuild ? "pipeline" : await resolveEngine();
+    const engine = isBuild ? "pipeline" : current;
 
     // An open reservation usually means a call is genuinely live, and minting a second would
     // debit twice for one conversation. But it can also mean a call that CRASHED — the tab
@@ -853,7 +863,8 @@ exports.ariaVoiceTurn = async (req, res) => {
 // @access  Private
 exports.getAriaLiveEngine = async (req, res) => {
   const engine = await resolveEngine();
-  return res.json({ engine, buildCall: engine === "pipeline" });
+  // `calls`: whether calls are on at all, so the app can hide call minutes and call packs.
+  return res.json({ engine, buildCall: engine === "pipeline", calls: engine !== "off" });
 };
 
 exports.settleReservation = settleReservation;
