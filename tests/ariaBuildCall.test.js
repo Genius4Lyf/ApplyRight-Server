@@ -98,12 +98,32 @@ describe("starting a whole-CV call", () => {
     asUser({});
     getSpy.mockResolvedValue("realtime");
     let res = await request(app).get("/api/aria-live/engine").set("Authorization", "Bearer t");
-    expect(res.body).toEqual({ engine: "realtime", buildCall: false });
+    expect(res.body).toEqual({ engine: "realtime", buildCall: false, calls: true });
 
     process.env.ELEVENLABS_API_KEY = "xi";
     getSpy.mockResolvedValue("pipeline");
     res = await request(app).get("/api/aria-live/engine").set("Authorization", "Bearer t");
-    expect(res.body).toEqual({ engine: "pipeline", buildCall: true });
+    expect(res.body).toEqual({ engine: "pipeline", buildCall: true, calls: true });
+
+    getSpy.mockResolvedValue("off");
+    res = await request(app).get("/api/aria-live/engine").set("Authorization", "Bearer t");
+    expect(res.body).toEqual({ engine: "off", buildCall: false, calls: false });
+  });
+
+  it("starts no call of any kind when calls are switched off", async () => {
+    process.env.ELEVENLABS_API_KEY = "xi";
+    getSpy.mockResolvedValue("off");
+    asUser({ secondsRemaining: 600 });
+    for (const section of ["cv", "experience"]) {
+      const res = await request(app)
+        .post("/api/aria-live/session")
+        .set("Authorization", "Bearer t")
+        .send({ section, draftId: "d1", lang: "en" });
+      expect(res.status).toBe(403);
+      expect(res.body.code).toBe("CALLS_OFF");
+    }
+    expect(User.updateOne).not.toHaveBeenCalled();
+    expect(ariaLive.mintAriaLiveSession).not.toHaveBeenCalled();
   });
 });
 
